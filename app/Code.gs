@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v22';
+var APP_VERSION = '12-25 v23';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -512,6 +512,8 @@ function events_(rows, docs, price, withSell, instRatio) {
       }
     });
     Object.keys(instQ).forEach(function (w) {
+      // 기관의 소유상황보고서·최대주주변동: 지분 변화가 1%p 미만이면 적지 않습니다(비율을 모르면 적지 않음).
+      if (r.k !== 'big' && !(d.ratio && d.ratio.b != null && Math.abs(d.ratio.a - d.ratio.b) >= 1)) return;
       ratios.push({ d: r.d, w: w, c: 'R', b: d.ratio ? d.ratio.b : null, a: d.ratio ? d.ratio.a : null, dq: instQ[w], n: r.n, src: KIND_LABEL[r.k] || '' });
     });
   });
@@ -808,7 +810,7 @@ function parseOwn_(tables, kind) {
     });
   });
   var out = { t: kind, n: n, l: lines, s: 1 }; // s: 매도 줄도 담은 해석
-  if (kind === 'big') { var rt = ratio_(tables); if (rt) out.ratio = rt; }
+  var rt = ratio_(tables); if (rt) out.ratio = rt; // 직전→이번 보고서 비율(대량보유·소유상황보고서)
   var fund = fundTable_(tables);
   if (fund) out.fund = fund;
   return out;

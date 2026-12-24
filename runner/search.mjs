@@ -301,13 +301,16 @@ function buildCompany(ctx, meta, x, today, ok) {
   }
   co.trd = co.trd || {};
   const planFrom = ctx.ymdShift_(today, -120);
-  const need = co.rows.filter(r => (r.k !== 'plan' ? r.d >= since : r.d >= planFrom) && needD(co.docs[r.n]));
+  // 기관 대량보유보고서는 보유비율을 담은 해석(rv)이 있어야 합니다
+  const needBig = r => r.k === 'big' && ctx.isInst_(r.f) && co.docs[r.n] && !co.docs[r.n].err && !co.docs[r.n].rv;
+  const need = co.rows.filter(r => (r.k !== 'plan' ? r.d >= since : r.d >= planFrom) && (needD(co.docs[r.n]) || needBig(r)));
   // 오늘 목록 쪽에서 이미 읽은 원문은 다시 받지 않습니다(매도 줄까지 담긴 해석일 때만).
   const ds = ctx.store_('docs');
   const rest = [];
   need.forEach(r => {
     const e = ds.get('d:' + r.n);
-    if (e && !e.err && (e.t === 'plan' || (Array.isArray(e.l) && (e.s === 1 || e.n === e.l.length)))) co.docs[r.n] = compact(e);
+    const bigOk = r.k !== 'big' || (e && e.v === 4);
+    if (e && !e.err && bigOk && (e.t === 'plan' || (Array.isArray(e.l) && (e.s === 1 || e.n === e.l.length)))) co.docs[r.n] = compact(e);
     else rest.push(r);
   });
   try {
@@ -343,6 +346,7 @@ function compact(d) {
   if (d.t === 'plan') return { pl: { c: d.c, typ: d.typ || '', q: d.q || null, per: d.per || '', who: (d.who || []).slice(0, 4), amt: d.amt || null } };
   const o = { l: (d.l || []).map(l => ({ c: l.c, d: l.d, w: l.w, q: l.q, p: l.p })) };
   if (d.fund && d.fund.loan) o.f = d.fund;
+  if (d.t === 'big') { o.rv = 1; if (d.ratio) o.ratio = d.ratio; }
   return o;
 }
 
@@ -355,7 +359,7 @@ export function buildOut(ctx, x, today) {
   const rows = co && co.rows ? co.rows.filter(r => r.d >= since && r.d <= today) : [];
   const docs = { get: k => (co && co.docs[k.slice(2)]) || null };
   const last = px.length ? px[px.length - 1][1] : null;
-  const ev = co && co.rows ? ctx.events_(rows, docs, last, true) : { list: [], buy: 0, sell: 0, gift: 0, done: 0, all: 0 };
+  const ev = co && co.rows ? ctx.events_(rows, docs, last, true, true) : { list: [], buy: 0, sell: 0, gift: 0, done: 0, all: 0 };
   // 차입금: 취득자금 조성내역이 있는 공시마다, 그 공시에 나온 첫 매수 한 건에 붙입니다.
   const used = {};
   let loan = 0;
@@ -385,7 +389,7 @@ export function buildOut(ctx, x, today) {
   const months = {}, ml = [];
   trs.forEach(e => { const k = e.d.slice(0, 6); const o = months[k] || (months[k] = { buy: 0, sell: 0, gift: 0 }); o.tr = (o.tr || 0) + (e.amt || 0); o.trn = (o.trn || 0) + 1; });
   ev.list.forEach(e => {
-    const k = (e.d || '').slice(0, 6); if (!k) return;
+    const k = (e.d || '').slice(0, 6); if (!k || e.c === 'R') return;
     const o = months[k] || (months[k] = { buy: 0, sell: 0, gift: 0 });
     o[e.c === 'B' ? 'buy' : e.c === 'S' ? 'sell' : 'gift'] += e.amt || 0;
   });

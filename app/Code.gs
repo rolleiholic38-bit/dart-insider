@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v18';
+var APP_VERSION = '12-25 v19';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -235,7 +235,7 @@ function runRefresh_(ymd, budget) {
 }
 
 var PV_PLAN = 6; // 거래계획보고서 해석 버전
-var PV_BIG = 3;  // 대량보유보고서 해석 버전(취득자금 조성내역 추가)
+var PV_BIG = 4;  // 대량보유보고서 해석 버전(취득자금 조성내역 추가)
 function docVer_(t) { return t === 'plan' ? PV_PLAN : t === 'big' ? PV_BIG : PV; }
 function needDoc_(d) { return !d || (d.err ? d.err < 3 : d.v !== docVer_(d.t)); }
 
@@ -467,13 +467,18 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
  * (사람·날짜·수량이 같은 거래는 공시마다 센 개수 중 가장 큰 수만큼만 인정).
  * 증여는 주는 쪽과 받는 쪽이 둘 다 보고하므로 날짜·수량이 같은 증여는 한 건으로 봅니다.
  */
-function events_(rows, docs, price, withSell) {
-  var done = 0, buys = {}, gifts = {}, sells = {};
+function events_(rows, docs, price, withSell, instRatio) {
+  var done = 0, buys = {}, gifts = {}, sells = {}, ratios = [];
   rows.forEach(function (r) {
     if (r.k === 'plan') return;
     var d = docs.get('d:' + r.n);
     if (!d || d.err) return;
     done++;
+    // 기관의 대량보유보고서: 매일 거래 대신 공시일의 보유비율 변화 한 줄
+    if (instRatio && r.k === 'big' && isInst_(r.f)) {
+      if (d.ratio) ratios.push({ d: r.d, w: r.f, c: 'R', b: d.ratio.b, a: d.ratio.a, n: r.n, src: '대량보유' });
+      return;
+    }
     var cnt = {};
     (d.l || []).forEach(function (l) {
       if (l.c === 'S' && !withSell) return;
@@ -516,6 +521,7 @@ function events_(rows, docs, price, withSell) {
     var w = g.give && g.take ? g.give + ' → ' + g.take : (g.give ? g.give + ' (줌)' : g.take + ' (받음)');
     list.push({ d: e.d, w: w, c: 'G', q: n * e.q, p: e.p, amt: amt, est: !e.p, src: e.src, n: e.n });
   });
+  list = list.concat(ratios);
   list.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; });
   return { list: list, buy: buy, gift: gift, sell: sell, est: est, done: done, all: rows.filter(function (r) { return r.k !== 'plan'; }).length };
 }
@@ -546,11 +552,11 @@ function buildSchedule_(cc, sc, ymd, corp, docs, targets, allowFetch) {
   var rows = yearRows_(cc, ymd, since, corp, targets);
   if (!rows) return { pending: true, corp: info.n || '' };
   var m = corp.get('m:' + sc + ':' + ymd) || {};
-  var ev = events_(rows, docs, m.price || null);
+  var ev = events_(rows, docs, m.price || null, false, true);
   var months = {};
   ev.list.forEach(function (e) {
     var k = (e.d || '').slice(0, 6);
-    if (!k) return;
+    if (!k || e.c === 'R') return;
     var o = months[k] || (months[k] = { m: k, buy: 0, gift: 0 });
     if (e.c === 'B') o.buy += e.amt || 0; else o.gift += e.amt || 0;
   });
@@ -782,10 +788,35 @@ function parseOwn_(tables, kind) {
     });
   });
   var out = { t: kind, n: n, l: lines, s: 1 }; // s: 매도 줄도 담은 해석
+  if (kind === 'big') { var rt = ratio_(tables); if (rt) out.ratio = rt; }
   var fund = fundTable_(tables);
   if (fund) out.fund = fund;
   return out;
 }
+
+/** 대량보유: 직전 보고서 → 이번 보고서 보유비율(%) */
+function ratio_(tables) {
+  var b = null, a = null;
+  var last = function (cells) {
+    for (var i = cells.length - 1; i > 0; i--) {
+      var t = cells[i].replace(/[%\s]/g, '');
+      if (/^\d{1,3}(\.\d+)?$/.test(t) && Number(t) <= 100) return Number(t);
+    }
+    return null;
+  };
+  tables.forEach(function (rows) {
+    rows.forEach(function (cells) {
+      var h = cells.slice(0, 2).join('').replace(/\s+/g, '');
+      if (b == null && /직전보고서/.test(h)) b = last(cells);
+      else if (a == null && /이번보고서/.test(h)) a = last(cells);
+    });
+  });
+  return a != null ? { b: b, a: a } : null;
+}
+
+/** 자산운용사·연기금·외국계 운용사 같은 기관 보고자 */
+var INST_RE = /(자산운용|투자운용|투자자문|운용|연금|공제회|기금|투자신탁|증권|보험|은행|캐피탈|파트너스|인베스트|Asset|Capital|Invest|Management|Advis|Fund|Partners|Holdings?|Securities|Bank|Trust|Pension|BlackRock|Vanguard|Fidelity|Morgan|Goldman|Norges|LLC|L\.?P\.?|Ltd|Limited|Inc\b|Corp|PLC|GmbH|\bAG\b|N\.V\.|S\.A\.)/i;
+function isInst_(name) { return INST_RE.test(String(name || '')); }
 
 /**
  * 숫자 목록에서 변동전 ± 증감 = 변동후 가 되는 세 수를 찾습니다(가까운 것부터).

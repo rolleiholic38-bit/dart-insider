@@ -397,8 +397,8 @@ async function openSch(cc, nm) {
     const rows = s.events.map(e => `<tr>
       <td><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(e.n)}" target="_blank" rel="noopener">${esc(e.d.slice(2, 4) + '.' + e.d.slice(4, 6) + '.' + e.d.slice(6, 8))}</a></td>
       <td>${esc(e.w)}</td>
-      <td>${e.c === 'T' ? '<b style="color:var(--tr)">자사주</b>' : `<span class="${e.c === 'B' ? 'yes' : ''}" style="${e.c === 'G' ? 'color:var(--gift);font-weight:700' : ''}">${e.c === 'B' ? '매수' : '증여'}</span> ${sh(e.q)}${e.p ? '<br><span class="sub">@' + Math.round(e.p).toLocaleString('ko-KR') + '</span>' : ''}`}<br><span class="sub">${esc(e.src)}</span></td>
-      <td class="n">${won(e.amt)}${e.est ? '<span class="est">*</span>' : ''}</td></tr>`).join('');
+      <td>${e.c === 'R' ? ratioTxt(e) : e.c === 'T' ? '<b style="color:var(--tr)">자사주</b>' : `<span class="${e.c === 'B' ? 'yes' : ''}" style="${e.c === 'G' ? 'color:var(--gift);font-weight:700' : ''}">${e.c === 'B' ? '매수' : '증여'}</span> ${sh(e.q)}${e.p ? '<br><span class="sub">@' + Math.round(e.p).toLocaleString('ko-KR') + '</span>' : ''}`}<br><span class="sub">${esc(e.src)}</span></td>
+      <td class="n">${e.c === 'R' ? '' : won(e.amt)}${e.est ? '<span class="est">*</span>' : ''}</td></tr>`).join('');
     $('schB').innerHTML = `<div class="kv">최근 2년 매수 <b>${won(s.buy)}</b> · 증여 <b>${won(s.gift)}</b>${s.cap ? ` · 당일 시총 <b>${won(s.cap)}</b> 대비 <b>${pct((s.buy + s.gift) / s.cap * 100)}</b>` : ''}${s.done < s.all ? ` <span class="est">(공시 ${s.done}/${s.all}건 읽음)</span>` : ''}</div>
       ${s.trN ? `<div class="kv">자사주 취득결정·신탁계약 <b style="color:var(--tr)">${s.trN}건</b>${s.tr ? ' · <b>' + won(s.tr) + '</b>' : ''}</div>` : ''}
       ${planBox(s.plans)}
@@ -409,6 +409,12 @@ async function openSch(cc, nm) {
       <div class="msg">여러 공시에 같은 거래가 나오면 한 번만 넣었어요. 날짜를 누르면 원문이 열려요.</div>`;
     drawPx(s);
   } catch (e) { if (tok === dlgTok) $('schB').innerHTML = `<div class="msg">오류: ${esc((e && e.message) || e)}</div>`; }
+}
+
+function ratioTxt(e) {
+  const f = v => v == null ? '?' : Number(v).toFixed(2) + '%';
+  const up = e.b == null || e.a >= e.b;
+  return `<b style="color:var(--mute)">기관</b> 보유비율 ${f(e.b)} → <b style="color:${up ? 'var(--acc)' : '#2f6fde'}">${f(e.a)}</b>`;
 }
 
 function planBox(pl) {
@@ -573,8 +579,8 @@ async function openStock(sc, nm) {
   const rows = s.events.map(e => `<tr>
     <td><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(e.n)}" target="_blank" rel="noopener">${esc(e.d.slice(2, 4) + '.' + e.d.slice(4, 6) + '.' + e.d.slice(6, 8))}</a></td>
     <td>${esc(e.w)}</td>
-    <td><b style="${KIND[e.c][1]}">${KIND[e.c][0]}</b> ${e.q ? sh(e.q) : ''}${e.p ? '<br><span class="sub">@' + Math.round(e.p).toLocaleString('ko-KR') + '</span>' : ''}<br><span class="sub">${esc(e.src)}</span></td>
-    <td class="n">${won(e.amt)}${e.est ? '<span class="est">*</span>' : ''}${e.loan ? `<br><span class="lo">(차입금 ${won(e.loan)})</span>${e.lenders && e.lenders.length ? '<br><span class="sub">' + esc(e.lenders.join(', ')) + '</span>' : ''}` : ''}</td></tr>`).join('');
+    <td>${e.c === 'R' ? ratioTxt(e) : `<b style="${KIND[e.c][1]}">${KIND[e.c][0]}</b> ${e.q ? sh(e.q) : ''}`}${e.p ? '<br><span class="sub">@' + Math.round(e.p).toLocaleString('ko-KR') + '</span>' : ''}<br><span class="sub">${esc(e.src)}</span></td>
+    <td class="n">${e.c === 'R' ? '' : won(e.amt)}${e.est ? '<span class="est">*</span>' : ''}${e.loan ? `<br><span class="lo">(차입금 ${won(e.loan)})</span>${e.lenders && e.lenders.length ? '<br><span class="sub">' + esc(e.lenders.join(', ')) + '</span>' : ''}` : ''}</td></tr>`).join('');
   const wait = !s.ready ? `<div class="kv est" style="font-size:14px;margin:4px 0 8px"><b>내부자 공시를 아직 다 읽지 못한 종목이에요${s.all ? ` (${s.done}/${s.all}건 읽음)` : ''}.</b> 지금 보이는 막대와 표는 일부이고, 매수·매도·증여가 없다는 뜻이 아니에요. 시가총액이 큰 종목부터 차례로 채우는 중이에요.${sIdx && sIdx.total ? ` (현재 ${sIdx.ready}/${sIdx.total}종목 완료)` : ''}</div>` : '';
   $('schB').innerHTML = `${s.ready ? `<div class="kv">${s.mkt ? esc(s.mkt) + ' · ' : ''}최근 3년 매수 <b>${won(s.buy)}</b> · 매도 <b>${won(s.sell)}</b> · 증여 <b>${won(s.gift)}</b>${s.loan ? ` · <span class="lo">차입금 매수 ${won(s.loan)}</span>` : ''}</div>` : ''}
     ${wait}

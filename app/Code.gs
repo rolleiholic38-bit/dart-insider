@@ -185,7 +185,7 @@ function runRefresh_(ymd, budget) {
   codes.forEach(function (cc) {
     if (left() < 25000) return;
     var sc = corps[cc], has = null;
-    try { has = CacheService.getScriptCache().get('pf5:' + sc); } catch (e) { return; }
+    try { has = CacheService.getScriptCache().get('pf6:' + sc); } catch (e) { return; }
     if (!has) { try { getProfile(sc); } catch (e) {} }
   });
 
@@ -996,7 +996,7 @@ function parseProfile_(html) {
 function getProfile(code) {
   code = String(code || '').replace(/[^\dA-Za-z]/g, '');
   var hit = null;
-  try { hit = CacheService.getScriptCache().get('pf5:' + code); } catch (e) {}
+  try { hit = CacheService.getScriptCache().get('pf6:' + code); } catch (e) {}
   if (hit) { var o = JSON.parse(hit); o.code = code; return o; }
   var m = { pf: fetchProfile_(code) };
   var r = UrlFetchApp.fetch('https://finance.naver.com/item/main.naver?code=' + code, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
@@ -1095,7 +1095,8 @@ function consensus_(code, wiseHtml) {
 function reports_(code) {
   var r = UrlFetchApp.fetch('https://finance.naver.com/research/company_list.naver?searchType=itemCode&itemCode=' + code, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
   var h = r.getContentText('EUC-KR'), out = [], tr, re = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
-  out.diag = r.getResponseCode() + '/' + h.length + '/' + (h.match(/company_read/g) || []).length;
+  var ti = h.indexOf('type_1'), dg = h.slice(ti > 0 ? ti : Math.max(0, h.indexOf('<table')), (ti > 0 ? ti : Math.max(0, h.indexOf('<table'))) + 700).replace(/\s+/g, ' ');
+  out.diag = r.getResponseCode() + '/' + h.length + '/' + (h.match(/company_read/g) || []).length + ' ' + (h.match(/<title>([^<]*)/) || [])[1] + ' | ' + dg;
   while ((tr = re.exec(h)) && out.length < 6) {
     var a = tr[1].match(/company_read\.naver\?([^"']+)["'][^>]*>([\s\S]*?)<\/a>/);
     if (!a) continue;
@@ -1274,7 +1275,7 @@ function checkNaver() {
 function savePf_(code, m) {
   if (!m || !m.pf || !m.pf.per.length) return;
   try {
-    CacheService.getScriptCache().put('pf5:' + code, JSON.stringify({ pf: m.pf, sector: m.sector || '', cap: m.cap || null, at: m.at || '' }), 21600);
+    CacheService.getScriptCache().put('pf6:' + code, JSON.stringify({ pf: m.pf, sector: m.sector || '', cap: m.cap || null, at: m.at || '' }), 21600);
   } catch (e) {}
 }
 

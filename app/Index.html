@@ -194,14 +194,14 @@ function sumLines(lines) {
   const by = new Map();
   lines.forEach(l => {
     const r = String(l.r || '').replace(/\((\+|-)\)$/, '');
-    const o = by.get(r) || { r, q: 0, pq: 0, pv: 0, a: '', b: '' };
+    const o = by.get(r) || { r, q: 0, pq: 0, pv: 0, a: '', b: '', amt: 0 };
     const q = Math.abs(l.q || 0);
-    o.q += q;
+    o.q += q; o.amt += l.amt || 0;
     if (l.p) { o.pq += q; o.pv += q * l.p; }
     if (l.d) { if (!o.a || l.d < o.a) o.a = l.d; if (!o.b || l.d > o.b) o.b = l.d; }
     by.set(r, o);
   });
-  return [...by.values()].map(o => `${esc(o.r)} ${sh(o.q)}${o.a ? ' · ' + d8(o.a) + (o.b !== o.a ? '~' + d8(o.b) : '') : ''}${o.pq ? ' · ' + (o.pq < o.q || lines.length > 1 ? '평균 ' : '') + '@' + Math.round(o.pv / o.pq).toLocaleString('ko-KR') : ''}`);
+  return [...by.values()].map(o => `${esc(o.r)} ${sh(o.q)}${o.a ? ' · ' + d8(o.a) + (o.b !== o.a ? '~' + d8(o.b) : '') : ''}${o.pq ? ' · ' + (o.pq < o.q || lines.length > 1 ? '평균 ' : '') + '@' + Math.round(o.pv / o.pq).toLocaleString('ko-KR') : ''}${o.amt ? ' · <b>' + won(o.amt) + '</b>' : ''}`);
 }
 
 function card(it) {

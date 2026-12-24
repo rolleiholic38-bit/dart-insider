@@ -117,6 +117,27 @@ function buildIndex(ctx, meta, today) {
 }
 
 function naverList() {
+  // 1) 네이버 증권 모바일 시가총액 순위(JSON)
+  try {
+    const out = [];
+    ['KOSPI', 'KOSDAQ'].forEach(mk => {
+      const u = p => ({ url: `https://m.stock.naver.com/api/stocks/marketValue/${mk}?page=${p}&pageSize=100`, headers: UA });
+      const j0 = JSON.parse(G.UrlFetchApp.fetch(u(1).url, { headers: UA }).getContentText('UTF-8'));
+      const pages = Math.min(40, Math.ceil(Number(j0.totalCount || 0) / 100));
+      const all = [j0];
+      const reqs = []; for (let p = 2; p <= pages; p++) reqs.push(u(p));
+      for (let i = 0; i < reqs.length; i += 20) G.UrlFetchApp.fetchAll(reqs.slice(i, i + 20)).forEach(r => { try { all.push(JSON.parse(r.getContentText('UTF-8'))); } catch (e) {} });
+      all.forEach(j => (j.stocks || []).forEach(x => {
+        if (x.itemCode) out.push({ sc: x.itemCode, name: x.stockName, mkt: mk === 'KOSPI' ? '코스피' : '코스닥', cap: Number(String(x.marketValue || x.marketValueRaw || 0).replace(/[^\d.]/g, '')) || 0 });
+      }));
+    });
+    log('네이버 모바일 순위', out.length, '종목');
+    if (out.length > 500) { const seen = {}; return out.filter(x => !seen[x.sc] && (seen[x.sc] = 1)).sort((a, b) => b.cap - a.cap); }
+  } catch (e) { log('네이버 모바일 순위 오류', e.message); }
+  return naverPcList();
+}
+
+function naverPcList() {
   const url = (s, p) => ({ url: `https://finance.naver.com/sise/sise_market_sum.naver?sosok=${s}&page=${p}`, headers: UA });
   const fr = G.UrlFetchApp.fetchAll([url(0, 1), url(1, 1)]);
   const first = fr.map(r => r.getContentText('EUC-KR'));
@@ -138,7 +159,7 @@ function naverList() {
     });
   });
   log('네이버 순위', out.length, '종목');
-  if (out.length < 500) log('첫 쪽 일부', first[0].replace(/\s+/g, ' ').slice(first[0].indexOf('<table'), first[0].indexOf('<table') + 600));
+  if (out.length < 500) { const i = Math.max(0, first[0].indexOf('code=')); log('첫 쪽 일부', first[0].slice(i, i + 300).replace(/\s+/g, ' ')); }
   const seen = {};
   return out.filter(x => !seen[x.sc] && (seen[x.sc] = 1)).sort((a, b) => b.cap - a.cap);
 }

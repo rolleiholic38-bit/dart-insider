@@ -1092,6 +1092,20 @@ function consensus_(code, wiseHtml) {
 }
 
 /** 네이버 리서치의 종목 리포트 최근 6개: 제목·증권사·날짜·링크 */
+function reportsDiag_(code) {
+  var urls = [
+    'https://finance.naver.com/research/company_list.naver?searchType=itemCode&itemCode=' + code,
+    'https://m.stock.naver.com/api/research/company?itemCode=' + code + '&page=1&pageSize=6',
+    'https://m.stock.naver.com/front-api/research/list?category=company&itemCode=' + code + '&page=1&pageSize=6',
+    'https://m.stock.naver.com/api/stock/' + code + '/research?page=1&pageSize=6',
+    'https://stock.naver.com/api/domestic/research/company?itemCode=' + code
+  ];
+  return UrlFetchApp.fetchAll(urls.map(function (u) { return { url: u, muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://m.stock.naver.com/' } }; })).map(function (r, i) {
+    var h = r.getContentText('UTF-8'), k = h.search(/\.pdf|nid|researchId|reportId/);
+    return i + ':' + r.getResponseCode() + '/' + h.length + '/' + (h.match(/\.pdf/g) || []).length + ' ' + h.slice(Math.max(0, k - 150), k + 250).replace(/\s+/g, ' ');
+  }).join(' || ');
+}
+
 function reports_(code) {
   var r = UrlFetchApp.fetch('https://finance.naver.com/research/company_list.naver?searchType=itemCode&itemCode=' + code, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
   var h = r.getContentText('EUC-KR'), out = [], tr, re = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;

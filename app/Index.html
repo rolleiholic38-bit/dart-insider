@@ -402,7 +402,7 @@ async function openSch(cc, nm) {
     $('schB').innerHTML = `<div class="kv">최근 2년 매수 <b>${won(s.buy)}</b> · 증여 <b>${won(s.gift)}</b>${s.cap ? ` · 당일 시총 <b>${won(s.cap)}</b> 대비 <b>${pct((s.buy + s.gift) / s.cap * 100)}</b>` : ''}${s.done < s.all ? ` <span class="est">(공시 ${s.done}/${s.all}건 읽음)</span>` : ''}</div>
       ${s.trN ? `<div class="kv">자사주 취득결정·신탁계약 <b style="color:var(--tr)">${s.trN}건</b>${s.tr ? ' · <b>' + won(s.tr) + '</b>' : ''}</div>` : ''}
       ${planBox(s.plans)}
-      <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span>* 현재가로 추정</span></div>
+      <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="border:1.5px solid var(--gift)"></i>계획(거래 전)</span><span>* 현재가로 추정</span></div>
       <div class="pxw"><div class="pxh"><span>2년 주가(종가)와 월별 매수·증여·자사주 금액</span><span id="pxlast"></span></div><svg id="pxsvg" role="img" aria-label="2년 주가 그래프와 월별 매수·증여 막대"></svg></div>
       ${s.prices && s.prices.length > 1 ? '' : '<div class="msg">주가를 불러오지 못해 막대만 보여요.</div>'}
       ${s.events.length ? `<table><thead><tr><th>날짜</th><th>누가</th><th>내용</th><th style="text-align:end">금액</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="msg">최근 2년 동안 매수·증여 기록이 없어요.</div>'}
@@ -413,16 +413,27 @@ async function openSch(cc, nm) {
 
 function planBox(pl) {
   if (!pl || !pl.length) return '';
-  return `<h3>예정된 거래계획</h3><table><tbody>${pl.map(p => `<tr><td><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(p.n)}" target="_blank" rel="noopener">${esc(p.per || (p.d.slice(2, 4) + '.' + p.d.slice(4, 6) + '.' + p.d.slice(6) + ' 제출'))}</a></td><td>${esc((p.who || []).join(', '))}</td><td><b style="color:${p.c === 'G' ? 'var(--gift)' : 'var(--acc)'}">${esc(p.typ || (p.c === 'G' ? '증여' : '매수') + ' 계획')}</b>${p.q ? ' ' + sh(p.q) : ''}</td><td class="n">${p.amt ? won(p.amt) + (p.est ? '<span class="est">*</span>' : '') : ''}</td></tr>`).join('')}</tbody></table><div class="msg">아직 거래 전이라 그래프 막대에는 넣지 않았어요.</div>`;
+  return `<h3>예정된 거래계획</h3><table><tbody>${pl.map(p => `<tr><td><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(p.n)}" target="_blank" rel="noopener">${esc(p.per || (p.d.slice(2, 4) + '.' + p.d.slice(4, 6) + '.' + p.d.slice(6) + ' 제출'))}</a></td><td>${esc((p.who || []).join(', '))}</td><td><b style="color:${p.c === 'G' ? 'var(--gift)' : 'var(--acc)'}">${esc(p.typ || (p.c === 'G' ? '증여' : '매수') + ' 계획')}</b>${p.q ? ' ' + sh(p.q) : ''}</td><td class="n">${p.amt ? won(p.amt) + (p.est ? '<span class="est">*</span>' : '') : ''}</td></tr>`).join('')}</tbody></table><div class="msg">아직 거래 전이라 그래프에는 계획 기간 위에 빈 박스로 그렸어요. 실제로 거래하면 채워진 막대로 바뀌어요.</div>`;
 }
 
 let pxRo = null;
 function drawPx(s) {
   const svg = $('pxsvg'); if (!svg) return;
   const t = d => Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8));
-  const ms = s.months;
+  // 아직 안 한 거래계획: 기간 위에 빈 박스. 기간이 앞으로면 그만큼 가로축을 늘립니다.
+  const pboxes = (s.plans || []).map(p => {
+    const ds = [...String(p.per || '').matchAll(/(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})/g)].map(m => m[1] + m[2].padStart(2, '0') + m[3].padStart(2, '0'));
+    const a = ds[0] || p.d, b = ds[ds.length - 1] || a;
+    return { a, b, amt: p.amt || 0, c: p.c, q: p.q, typ: p.typ };
+  }).filter(p => p.a);
+  const ms = s.months.slice();
+  const endP = pboxes.reduce((x, p) => (p.b > x ? p.b : x), s.ymd);
+  while (ms.length && endP.slice(0, 6) > ms[ms.length - 1].m) {
+    const l = ms[ms.length - 1].m; const y = +l.slice(0, 4), mo = +l.slice(4);
+    ms.push({ m: mo === 12 ? (y + 1) + '01' : y + String(mo + 1).padStart(2, '0'), buy: 0, gift: 0, fut: 1 });
+  }
   const ta = t(ms[0].m + '01');
-  const tb = t(s.ymd) + 86400000;
+  const tb = Math.max(t(s.ymd), t(endP)) + 86400000;
   const P = (s.prices || []).filter(p => t(p[0]) >= ta);
   if (P.length > 1) {
     const first = P[0][1], last = P[P.length - 1][1], ch = (last / first - 1) * 100;
@@ -444,7 +455,7 @@ function drawPx(s) {
     }
     // 월별 세로 막대 (매수 아래, 증여 위로 쌓기)
     const tot = m => m.buy + (m.sell || 0) + m.gift + (m.tr || 0);
-    const mx = Math.max(1, ...ms.map(tot));
+    const mx = Math.max(1, ...ms.map(tot), ...pboxes.map(p => p.amt));
     const BH = bB - bT;
     g += `<line x1="${L}" x2="${W - R}" y1="${bB}" y2="${bB}" style="stroke:var(--line)"/>`;
     g += `<text x="${L - 6}" y="${bT + 8}" text-anchor="end" style="fill:var(--mute);font-size:11px">${won(mx)}</text>`;
@@ -464,6 +475,13 @@ function drawPx(s) {
       const step = Math.max(1, Math.ceil(ms.length * 34 / (W - L - R)));
       if (i % step === 0) g += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" style="fill:var(--mute);font-size:11px">${m.m.slice(2, 4)}.${m.m.slice(4)}</text>`;
     });
+    pboxes.forEach(p => {
+      const x0 = X(t(p.a)), x1 = Math.max(X(t(p.b) + 86400000), x0 + 6);
+      const h = Math.max(6, p.amt / mx * BH), col = p.c === 'G' ? 'var(--gift)' : 'var(--acc)';
+      g += `<rect x="${x0.toFixed(1)}" y="${(bB - h).toFixed(1)}" width="${(x1 - x0).toFixed(1)}" height="${h.toFixed(1)}" rx="2" style="fill:none;stroke:${col};stroke-width:1.6"><title>${esc(p.typ || (p.c === 'G' ? '증여' : '매수') + ' 계획')} ${p.q ? sh(p.q) : ''} ${won(p.amt)} (아직 거래 전)</title></rect>`;
+      g += `<text x="${((x0 + x1) / 2).toFixed(1)}" y="${(bB - h - 4).toFixed(1)}" text-anchor="middle" style="fill:${col};font-size:10px">계획${p.amt ? ' ' + won(p.amt) : ''}</text>`;
+    });
+    if (t(s.ymd) < tb - 86400000) { const xt = X(t(s.ymd) + 86400000); g += `<line x1="${xt.toFixed(1)}" x2="${xt.toFixed(1)}" y1="${pT}" y2="${bB}" style="stroke:var(--mute);stroke-width:1"/><text x="${(xt + 3).toFixed(1)}" y="${pT + 10}" style="fill:var(--mute);font-size:10px">오늘</text>`; }
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     svg.innerHTML = g;
   };

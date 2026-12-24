@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-24 v15';
+var APP_VERSION = '12-25 v16';
 
 /* ===================== 웹 앱 진입점 ===================== */
 

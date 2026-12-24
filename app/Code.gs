@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v19';
+var APP_VERSION = '12-25 v20';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -418,11 +418,11 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
   var since2 = ymdShift_(ymd, -CFG.SCHED_DAYS);
   var rows = yearRows_(cc, ymd, since2, corp, targets);
   if (rows) {
-    var ev = events_(rows, docs, price);
+    var ev = events_(rows, docs, price, false, true); // 기관 대량보유는 합계에서 뺍니다
     var sum = function (from, to) {
       var o = { buy: 0, gift: 0, n: 0 };
       ev.list.forEach(function (e) {
-        if (!e.d || e.d < from || e.d >= to) return;
+        if (!e.d || e.d < from || e.d >= to || e.c === 'R') return;
         o.n++;
         if (e.c === 'B') o.buy += e.amt || 0; else o.gift += e.amt || 0;
       });

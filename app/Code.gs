@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v17';
+var APP_VERSION = '12-25 v18';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -185,7 +185,7 @@ function runRefresh_(ymd, budget) {
   codes.forEach(function (cc) {
     if (left() < 25000) return;
     var sc = corps[cc], has = null;
-    try { has = CacheService.getScriptCache().get('pf6:' + sc); } catch (e) { return; }
+    try { has = CacheService.getScriptCache().get('pf7:' + sc); } catch (e) { return; }
     if (!has) { try { getProfile(sc); } catch (e) {} }
   });
 
@@ -996,7 +996,7 @@ function parseProfile_(html) {
 function getProfile(code) {
   code = String(code || '').replace(/[^\dA-Za-z]/g, '');
   var hit = null;
-  try { hit = CacheService.getScriptCache().get('pf6:' + code); } catch (e) {}
+  try { hit = CacheService.getScriptCache().get('pf7:' + code); } catch (e) {}
   if (hit) { var o = JSON.parse(hit); o.code = code; return o; }
   var m = { pf: fetchProfile_(code) };
   var r = UrlFetchApp.fetch('https://finance.naver.com/item/main.naver?code=' + code, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
@@ -1092,32 +1092,15 @@ function consensus_(code, wiseHtml) {
 }
 
 /** 네이버 리서치의 종목 리포트 최근 6개: 제목·증권사·날짜·링크 */
-function reportsDiag_(code) {
-  var B = 'https://m.stock.naver.com/api/research/company';
-  var urls = [B + '?itemCode=' + code, B + '?code=' + code, B + '?itemcode=' + code, B + '/' + code, B + '?searchType=itemCode&itemCode=' + code, B + '?stockCode=' + code, B + '?query=' + code,
-    'https://m.stock.naver.com/api/stock/' + code + '/research', 'https://m.stock.naver.com/api/research/stock/' + code, 'https://m.stock.naver.com/api/research/company/item/' + code];
-  return UrlFetchApp.fetchAll(urls.map(function (u) { return { url: u, muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://m.stock.naver.com/' } }; })).map(function (r, i) {
-    var h = r.getContentText('UTF-8'), codes = (h.match(/"itemCode":"(\w+)"/g) || []).slice(0, 4).join(',');
-    return i + ':' + r.getResponseCode() + '/' + h.length + ' ' + codes;
-  }).join(' || ');
-}
-
+/** 증권사 종목 리포트 최근 6개(네이버 증권 리서치): 제목·증권사·날짜·링크 */
 function reports_(code) {
-  var r = UrlFetchApp.fetch('https://finance.naver.com/research/company_list.naver?searchType=itemCode&itemCode=' + code, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
-  var h = r.getContentText('EUC-KR'), out = [], tr, re = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
-  var ti = h.indexOf('type_1'), dg = h.slice(ti > 0 ? ti : Math.max(0, h.indexOf('<table')), (ti > 0 ? ti : Math.max(0, h.indexOf('<table'))) + 700).replace(/\s+/g, ' ');
-  out.diag = r.getResponseCode() + '/' + h.length + '/' + (h.match(/company_read/g) || []).length + ' ' + (h.match(/<title>([^<]*)/) || [])[1] + ' | ' + dg;
-  while ((tr = re.exec(h)) && out.length < 6) {
-    var a = tr[1].match(/company_read\.naver\?([^"']+)["'][^>]*>([\s\S]*?)<\/a>/);
-    if (!a) continue;
-    var tds = []; var tre = /<td[^>]*>([\s\S]*?)<\/td>/gi, tm;
-    while ((tm = tre.exec(tr[1]))) tds.push(tm[1]);
-    var pdf = tr[1].match(/href="(https:\/\/[^"]+\.pdf)"/i);
-    var date = (tr[1].match(/(\d{2}\.\d{2}\.\d{2})/) || [])[1] || '';
-    var broker = '';
-    tds.forEach(function (t, i) { if (!broker && t.indexOf('company_read') < 0 && i > 0 && !/<a|\d{2}\.\d{2}\.\d{2}|^\s*[\d,]+\s*$/.test(t)) broker = cellText_(t); });
-    out.push({ t: cellText_(a[2]), b: broker, d: date, u: 'https://finance.naver.com/research/company_read.naver?' + a[1].replace(/&amp;/g, '&'), pdf: pdf ? pdf[1] : '' });
-  }
+  var r = UrlFetchApp.fetch('https://m.stock.naver.com/api/research/stock/' + code, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://m.stock.naver.com/' } });
+  var j = JSON.parse(r.getContentText('UTF-8'));
+  var list = Array.isArray(j) ? j : (j.result || j.researches || j.list || []);
+  var out = list.filter(function (x) { return !x.itemCode || x.itemCode === code; }).slice(0, 6).map(function (x) {
+    return { t: x.title || '', b: x.brokerName || '', d: String(x.writeDate || '').replace(/^20(\d\d)-(\d\d)-(\d\d).*/, '$1.$2.$3'), u: x.endUrl || ('https://m.stock.naver.com/research/company/' + x.researchId), pdf: '' };
+  });
+  out.diag = r.getResponseCode() + '/' + list.length;
   return out;
 }
 
@@ -1285,7 +1268,7 @@ function checkNaver() {
 function savePf_(code, m) {
   if (!m || !m.pf || !m.pf.per.length) return;
   try {
-    CacheService.getScriptCache().put('pf6:' + code, JSON.stringify({ pf: m.pf, sector: m.sector || '', cap: m.cap || null, at: m.at || '' }), 21600);
+    CacheService.getScriptCache().put('pf7:' + code, JSON.stringify({ pf: m.pf, sector: m.sector || '', cap: m.cap || null, at: m.at || '' }), 21600);
   } catch (e) {}
 }
 

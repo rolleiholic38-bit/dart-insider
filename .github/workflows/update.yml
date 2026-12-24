@@ -52,7 +52,6 @@ jobs:
           BUDGET_MIN: 25
           SEARCH_MIN: ${{ github.event.inputs.search_min }}
           YMD: ${{ github.event.inputs.ymd }}
-          DIAG: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
       - name: 자료 저장
         if: always()
         uses: actions/cache/save@v4

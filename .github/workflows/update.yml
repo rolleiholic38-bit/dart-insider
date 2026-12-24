@@ -13,6 +13,10 @@ on:
         description: '종목검색 자료 모으기에 쓸 시간(분). 비우면 자동'
         required: false
         default: ''
+      ymd:
+        description: '다시 읽을 날짜(예: 20261224). 비우면 오늘'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -47,6 +51,7 @@ jobs:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           BUDGET_MIN: 25
           SEARCH_MIN: ${{ github.event.inputs.search_min }}
+          YMD: ${{ github.event.inputs.ymd }}
       - name: 자료 저장
         if: always()
         uses: actions/cache/save@v4

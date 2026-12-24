@@ -40,11 +40,12 @@ export function runOnce(ctx, ymdArg) {
 
 function debugItem(ctx, ymd, code) {
   const r = ctx.store_('result').get('r:' + ymd);
-  const it = (r.items || []).find(i => i.code === code); if (!it) return console.log('debug: 없음');
+  let it = (r.items || []).find(i => i.code === code);
+  if (!it) { const corp0 = ctx.store_('corp'); const cc = (G.sheetKeys('corp').find(k => /^c:/.test(k) && (corp0.get(k) || {}).s === code) || '').slice(2); if (!cc) return console.log('debug: 없음'); it = { cc, ins: null, ins2: null }; }
   const corp = ctx.store_('corp'), docs = ctx.store_('docs');
   const y = corp.get('yl:' + it.cc);
   console.log('debug yl', y && y.from, y && y.upto, y && y.l && y.l.length, 'ins', JSON.stringify(it.ins), JSON.stringify(it.ins2));
-  ((y && y.l) || []).filter(x => !process.env.DEBUG_FROM || x.d >= process.env.DEBUG_FROM).slice(0, 40).forEach(x => { const d = docs.get('d:' + x.n) || {}; console.log('debug row', x.d, x.k, x.f, ctx.isInst_(x.f), d.t, d.v, d.err || '', (d.l || []).slice(0, 12).map(l => l.c + ':' + l.r + ':' + l.d + ':' + l.q + '@' + l.p).join(' ')); });
+  ((y && y.l) || []).filter(x => !process.env.DEBUG_FROM || x.d >= process.env.DEBUG_FROM).slice(0, 40).forEach(x => { const d = docs.get('d:' + x.n) || {}; console.log('debug row', x.d, x.k, x.f, ctx.isInst_(x.f), d.t, d.v, d.err || '', JSON.stringify(d.ratio || null), (d.l || []).slice(0, 12).map(l => l.c + ':' + l.r + ':' + l.d + ':' + l.w + ':' + l.q + '@' + l.p).join(' ')); });
 }
 
 export function exportSite(ctx) {

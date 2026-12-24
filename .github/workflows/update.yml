@@ -17,6 +17,10 @@ on:
         description: '점검용 종목코드(로그만)'
         required: false
         default: ''
+      debug_from:
+        description: '점검 시작 날짜'
+        required: false
+        default: ''
       ymd:
         description: '다시 읽을 날짜(예: 20261224). 비우면 오늘'
         required: false
@@ -57,6 +61,7 @@ jobs:
           SEARCH_MIN: ${{ github.event.inputs.search_min }}
           YMD: ${{ github.event.inputs.ymd }}
           DEBUG_CODE: ${{ github.event.inputs.debug_code }}
+          DEBUG_FROM: ${{ github.event.inputs.debug_from }}
       - name: 자료 저장
         if: always()
         uses: actions/cache/save@v4

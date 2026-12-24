@@ -185,7 +185,7 @@ function runRefresh_(ymd, budget) {
   codes.forEach(function (cc) {
     if (left() < 25000) return;
     var sc = corps[cc], has = null;
-    try { has = CacheService.getScriptCache().get('pf3:' + sc); } catch (e) { return; }
+    try { has = CacheService.getScriptCache().get('pf4:' + sc); } catch (e) { return; }
     if (!has) { try { getProfile(sc); } catch (e) {} }
   });
 
@@ -993,7 +993,7 @@ function parseProfile_(html) {
 function getProfile(code) {
   code = String(code || '').replace(/[^\dA-Za-z]/g, '');
   var hit = null;
-  try { hit = CacheService.getScriptCache().get('pf3:' + code); } catch (e) {}
+  try { hit = CacheService.getScriptCache().get('pf4:' + code); } catch (e) {}
   if (hit) { var o = JSON.parse(hit); o.code = code; return o; }
   var m = { pf: fetchProfile_(code) };
   var r = UrlFetchApp.fetch('https://finance.naver.com/item/main.naver?code=' + code, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
@@ -1024,9 +1024,78 @@ function fetchProfile_(code) {
   var a = finJson_(rs[0]), q = finJson_(rs[1]);
   pf.per = a.per.concat(q.per); pf.na = a.per.length;
   ['rev', 'op', 'ni'].forEach(function (k) { pf[k] = a[k].concat(q[k]); });
-  try { pf.sum = wiseSummary_(rs[2].getContentText('UTF-8')); } catch (e) {}
+  var wise = '';
+  try { wise = rs[2].getContentText('UTF-8'); pf.sum = wiseSummary_(wise); } catch (e) {}
+  // 증권사 컨센서스: 앞으로 3년(예상) 매출·영업이익 (와이즈리포트 Financial Summary)
+  try {
+    var est = consensus_(code, wise);
+    if (est.per.length) {
+      var have = {};
+      a.per.forEach(function (t, i) { have[t.slice(0, 4)] = i; });
+      est.per.forEach(function (t, i) {
+        var y = t.slice(0, 4), at = have[y];
+        if (at != null) { if (/\(E\)/.test(a.per[at])) { a.rev[at] = est.rev[i]; a.op[at] = est.op[i]; a.ni[at] = est.ni[i]; } return; }
+        a.per.push(t); a.rev.push(est.rev[i]); a.op.push(est.op[i]); a.ni.push(est.ni[i]);
+      });
+      pf.per = a.per.concat(q.per); pf.na = a.per.length;
+      ['rev', 'op', 'ni'].forEach(function (k) { pf[k] = a[k].concat(q[k]); });
+      pf.estSrc = 'FnGuide 컨센서스(와이즈리포트)';
+    }
+  } catch (e) { pf.estNote = String(e.message || e); }
+  // 증권사 리포트 (네이버 리서치)
+  try { pf.reports = reports_(code); } catch (e) { pf.reports = []; }
   if (!pf.per.length || !pf.sum.length) pf.note = '응답 코드 ' + codes.join('/');
   return pf;
+}
+
+/** 와이즈리포트 Financial Summary(연간)에서 (E) 열만: 매출액·영업이익·당기순이익 (억원) */
+function consensus_(code, wiseHtml) {
+  var out = { per: [], rev: [], op: [], ni: [] };
+  var m = String(wiseHtml || '').match(/encparam\s*[:=]\s*['"]([^'"]+)['"]/);
+  var url = 'https://navercomp.wisereport.co.kr/v2/company/ajax/cF1001.aspx?cmp_cd=' + code + '&fin_typ=0&freq_typ=Y' + (m ? '&encparam=' + encodeURIComponent(m[1]) : '');
+  var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://navercomp.wisereport.co.kr/v2/company/c1010001.aspx?cmp_cd=' + code } });
+  var tb = tables_(r.getContentText('UTF-8'));
+  tb.forEach(function (rows) {
+    if (out.per.length) return;
+    var hi = -1, hd = null;
+    for (var i = 0; i < rows.length && hi < 0; i++) if (rows[i].some(function (c) { return /\d{4}\/\d{2}/.test(c); })) { hi = i; hd = rows[i]; }
+    if (hi < 0) return;
+    var cols = [];
+    hd.forEach(function (c, ci) { var mm = c.match(/(\d{4})\/(\d{2})/); if (mm) cols.push({ ci: ci, t: mm[1] + '.' + mm[2], e: /\(E\)|추정|컨센서스/.test(c) }); });
+    var pick = function (re) {
+      for (var k = hi + 1; k < rows.length; k++) {
+        if (re.test(rows[k][0].replace(/\s+/g, ''))) {
+          var off = rows[k].length - hd.length;
+          return cols.map(function (c) { var v = num_(rows[k][c.ci + off]); return v == null ? null : v; });
+        }
+      }
+      return cols.map(function () { return null; });
+    };
+    var rv = pick(/^매출액/), op = pick(/^영업이익$/), ni = pick(/^당기순이익$/);
+    cols.forEach(function (c, i) {
+      if (!c.e) return;
+      out.per.push(c.t + '(E)'); out.rev.push(rv[i]); out.op.push(op[i]); out.ni.push(ni[i]);
+    });
+  });
+  return out;
+}
+
+/** 네이버 리서치의 종목 리포트 최근 6개: 제목·증권사·날짜·링크 */
+function reports_(code) {
+  var r = UrlFetchApp.fetch('https://finance.naver.com/research/company_list.naver?searchType=itemCode&itemCode=' + code, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
+  var h = r.getContentText('EUC-KR'), out = [], tr, re = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+  while ((tr = re.exec(h)) && out.length < 6) {
+    var a = tr[1].match(/company_read\.naver\?([^"']+)["'][^>]*>([\s\S]*?)<\/a>/);
+    if (!a) continue;
+    var tds = []; var tre = /<td[^>]*>([\s\S]*?)<\/td>/gi, tm;
+    while ((tm = tre.exec(tr[1]))) tds.push(tm[1]);
+    var pdf = tr[1].match(/href="(https:\/\/[^"]+\.pdf)"/i);
+    var date = (tr[1].match(/(\d{2}\.\d{2}\.\d{2})/) || [])[1] || '';
+    var broker = '';
+    tds.forEach(function (t, i) { if (!broker && t.indexOf('company_read') < 0 && i > 0 && !/<a|\d{2}\.\d{2}\.\d{2}|^\s*[\d,]+\s*$/.test(t)) broker = cellText_(t); });
+    out.push({ t: cellText_(a[2]), b: broker, d: date, u: 'https://finance.naver.com/research/company_read.naver?' + a[1].replace(/&amp;/g, '&'), pdf: pdf ? pdf[1] : '' });
+  }
+  return out;
 }
 
 function finJson_(resp) {
@@ -1193,7 +1262,7 @@ function checkNaver() {
 function savePf_(code, m) {
   if (!m || !m.pf || !m.pf.per.length) return;
   try {
-    CacheService.getScriptCache().put('pf3:' + code, JSON.stringify({ pf: m.pf, sector: m.sector || '', cap: m.cap || null, at: m.at || '' }), 21600);
+    CacheService.getScriptCache().put('pf4:' + code, JSON.stringify({ pf: m.pf, sector: m.sector || '', cap: m.cap || null, at: m.at || '' }), 21600);
   } catch (e) {}
 }
 

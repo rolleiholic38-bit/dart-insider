@@ -511,7 +511,8 @@ async function openPf(code, nm, cap0, at0) {
       <h3>기업개요</h3>${pf.sum.length ? '<ul class="sum">' + pf.sum.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '<div class="msg">기업개요가 없어요.</div>'}
       <h3>연간 실적 <span class="sub">(억원)</span></h3>${tbl(0, pf.na)}
       <h3>분기 실적 <span class="sub">(억원)</span></h3>${tbl(pf.na, pf.per.length)}
-      <div class="msg">(E)는 증권사 추정치예요. 출처: 네이버 증권 종목분석 · ${link}</div>`;
+      <h3>증권사 리포트</h3>${pf.reports && pf.reports.length ? '<table><tbody>' + pf.reports.map(r => `<tr><td>${esc(r.d)}</td><td><a href="${esc(r.u)}" target="_blank" rel="noopener">${esc(r.t)}</a>${r.pdf ? ` · <a href="${esc(r.pdf)}" target="_blank" rel="noopener">PDF</a>` : ''}</td><td>${esc(r.b)}</td></tr>`).join('') + '</tbody></table>' : '<div class="msg">네이버 리서치에 올라온 리포트가 없어요.</div>'}
+      <div class="msg">(E)는 증권사 예상치예요${pf.estSrc ? ' (' + esc(pf.estSrc) + ')' : ''}. 출처: 네이버 증권 종목분석·리서치 · ${link}</div>`;
   } catch (e) { if (tok === dlgTok) $('schB').innerHTML = `<div class="msg">오류: ${esc((e && e.message) || e)}</div>`; }
 }
 function openFail() {

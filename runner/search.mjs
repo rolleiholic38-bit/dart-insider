@@ -53,7 +53,8 @@ export function searchStep(ctx, deadline) {
     const r = ctx.store_('result').get('r:' + today);
     ((r && r.items) || []).forEach(it => push(it.cc));
     meta.trDone = meta.trDone || {};
-    meta.list.forEach(x => { if (meta.built[x[1]] && !meta.trDone[x[1]]) push(x[1]); }); // 자사주 목록이 없는 예전 완료 종목
+    meta.r1Done = meta.r1Done || {};
+    meta.list.forEach(x => { if (meta.built[x[1]] && (!meta.trDone[x[1]] || !meta.r1Done[x[1]])) push(x[1]); }); // 자사주 목록·선택권 행사 구분이 없는 예전 완료 종목
     // 사용자가 먼저 보고 싶다고 한 종목(runner/priority.txt, 종목코드 한 줄에 하나)
     try { readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'priority.txt'), 'utf8').split(/\s+/).forEach(sc => { const x = meta.list.find(y => y[0] === sc); if (x && !meta.built[x[1]]) push(x[1]); }); } catch (e) {}
     meta.list.forEach(x => { if (!meta.built[x[1]]) push(x[1]); });
@@ -63,7 +64,7 @@ export function searchStep(ctx, deadline) {
       const res = buildCompany(ctx, meta, x, today, () => left() > 45000 && quotaOk());
       stat.docs += res.read;
       if (res.touched) changed.add(x[0]);
-      if (res.full) { meta.built[cc] = 1; delete meta.dirty[cc]; stat.built++; }
+      if (res.full) { meta.built[cc] = 1; meta.r1Done = meta.r1Done || {}; meta.r1Done[cc] = 1; delete meta.dirty[cc]; stat.built++; }
       save();
     }
   } catch (e) {
@@ -302,7 +303,7 @@ function buildCompany(ctx, meta, x, today, ok) {
   co.trd = co.trd || {};
   const planFrom = ctx.ymdShift_(today, -120);
   // 기관 대량보유보고서는 보유비율을 담은 해석(rv)이 있어야 합니다
-  const needBig = r => r.k === 'big' && ctx.isInst_(r.f) && co.docs[r.n] && !co.docs[r.n].err && !co.docs[r.n].rv;
+  const needBig = r => { const d = co.docs[r.n]; return d && !d.err && ((r.k === 'big' && ctx.isInst_(r.f) && !d.rv) || (!d.r1 && (d.l || []).some(l => l.c === 'B'))); }; // 예전 해석 중 다시 볼 것
   const need = co.rows.filter(r => (r.k !== 'plan' ? r.d >= since : r.d >= planFrom) && (needD(co.docs[r.n]) || needBig(r)));
   // 오늘 목록 쪽에서 이미 읽은 원문은 다시 받지 않습니다(매도 줄까지 담긴 해석일 때만).
   const ds = ctx.store_('docs');
@@ -344,7 +345,7 @@ const isTr = nm => { const s = String(nm || '').replace(/\s+/g, ''); return s.in
 
 function compact(d) {
   if (d.t === 'plan') return { pl: { c: d.c, typ: d.typ || '', q: d.q || null, per: d.per || '', who: (d.who || []).slice(0, 4), amt: d.amt || null } };
-  const o = { l: (d.l || []).map(l => ({ c: l.c, d: l.d, w: l.w, q: l.q, p: l.p })) };
+  const o = { l: (d.l || []).filter(l => !(l.c === 'B' && /(선택권|청구권|행사|인수권|전환)/.test(l.r || ''))).map(l => ({ c: l.c, d: l.d, w: l.w, q: l.q, p: l.p })), r1: 1 };
   if (d.fund && d.fund.loan) o.f = d.fund;
   if (d.t === 'big') { o.rv = 1; if (d.ratio) o.ratio = d.ratio; }
   return o;

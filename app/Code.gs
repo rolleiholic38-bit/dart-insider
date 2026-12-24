@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v20';
+var APP_VERSION = '12-25 v21';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -482,6 +482,7 @@ function events_(rows, docs, price, withSell, instRatio) {
     var cnt = {};
     (d.l || []).forEach(function (l) {
       if (l.c === 'S' && !withSell) return;
+      if (l.c === 'B' && l.r && NOTBUY_RE.test(l.r)) return; // 예전에 매수로 읽힌 선택권 행사 등
       var q = Math.abs(l.q);
       var isGift = l.c === 'GI' || l.c === 'GO';
       var key = isGift ? l.d + '|' + q : personKey_(l.w || r.f) + '|' + l.d + '|' + q;
@@ -722,6 +723,7 @@ function cellText_(s) {
     .trim();
 }
 
+var NOTBUY_RE = /(선택권|청구권|행사|인수권|전환)/; // 주식매수선택권 행사 등은 장내 매수가 아님
 var NONSTOCK_RE = /(사채|신주인수권|예탁증권|옵션|선물|스왑|파생|교환|전환권)/;
 var DATE_RE = /(\d{4})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})/;
 var REASON_RE = /^(장내|장외|시간외|블록|대량)?\s*(매수|매도|취득|처분|증여|수증|상속|신규|유상|무상|행사|전환|합병|분할|대여|차입|반환|담보|소각|배당|교환|인수|매입|기타)/;
@@ -780,7 +782,7 @@ function parseOwn_(tables, kind) {
       n++;
       var s = tri.q > 0 ? 1 : -1;
       var cls = null;
-      if (/(매수|매입)/.test(reason) && s > 0) cls = 'B';
+      if (/(매수|매입)/.test(reason) && !NOTBUY_RE.test(reason) && s > 0) cls = 'B';
       else if (/(증여|수증)/.test(reason)) cls = s > 0 ? 'GI' : 'GO';
       else if (/(매도|처분)/.test(reason) && !/(소각|반환|상환|담보|대여|합병|분할|교환|전환)/.test(reason) && s < 0) cls = 'S';
       if (!cls) return;

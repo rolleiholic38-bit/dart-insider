@@ -283,10 +283,14 @@ function grouped(src) {
     if (arr.length < 2 || new Set(arr.map(i => i.flr)).size < 2) { out.push(...arr); continue; }
     arr.sort((a, b) => (b.amount || 0) - (a.amount || 0));
     const seen = new Set(); let buy = 0, gift = 0, loan = 0, ftot = 0; const lenders = [];
+    // 증여는 주는 쪽(-) 규모만 셉니다. 받는 쪽(수증, +)은 주는 쪽 공시가 없을 때만.
+    const recv = i => /수증|\(\+\)/.test((i.plan && i.plan.typ) || '') || (i.lines.length > 0 && i.lines.every(l => /수증|\(\+\)/.test(l.r || '')));
+    const hasGiver = arr.some(i => i.gift && !recv(i));
     arr.forEach(i => {
       const k = i.flr + '|' + Math.round(i.amount || 0); // 같은 사람의 같은 거래가 두 공시에 나오면 한 번만
       if (seen.has(k)) return; seen.add(k);
-      buy += i.buy || 0; gift += i.gift || 0;
+      buy += i.buy || 0;
+      if (!(hasGiver && recv(i))) gift += i.gift || 0;
       if (i.fund && i.fund.loan) { loan += i.fund.loan; ftot += i.fund.total || 0; (i.fund.lenders || []).forEach(x => lenders.includes(x) || lenders.push(x)); }
     });
     const f = arr.find(i => i.cap) || arr[0], amount = buy + gift;

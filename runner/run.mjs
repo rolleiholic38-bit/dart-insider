@@ -38,6 +38,15 @@ export function runOnce(ctx, ymdArg) {
   return { ymd, out };
 }
 
+function debugItem(ctx, ymd, code) {
+  const r = ctx.store_('result').get('r:' + ymd);
+  const it = (r.items || []).find(i => i.code === code); if (!it) return console.log('debug: 없음');
+  const corp = ctx.store_('corp'), docs = ctx.store_('docs');
+  const y = corp.get('yl:' + it.cc);
+  console.log('debug yl', y && y.from, y && y.upto, y && y.l && y.l.length, 'ins', JSON.stringify(it.ins), JSON.stringify(it.ins2));
+  ((y && y.l) || []).slice(0, 40).forEach(x => { const d = docs.get('d:' + x.n) || {}; console.log('debug row', x.d, x.k, x.f, ctx.isInst_(x.f), d.t, d.v, d.err || '', (d.l || []).map(l => l.c + ':' + l.r + ':' + l.q).join(' ')); });
+}
+
 export function exportSite(ctx) {
   rmSync(SITE, { recursive: true, force: true });
   for (const d of ['data/r', 'data/sched', 'data/pf']) mkdirSync(path.join(SITE, d), { recursive: true });
@@ -77,6 +86,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   try {
     const { ymd, out } = runOnce(ctx, process.env.YMD);
     console.log(`done ${ymd}: ${out.items.length} items`);
+    if (process.env.DEBUG_CODE) { try { debugItem(ctx, ymd, process.env.DEBUG_CODE); } catch (e) { console.log('debug 오류', e.message); } }
     // 종목검색 자료 모으기: 평일 낮(7~22시)에는 짧게, 밤·주말에는 길게
     const dow = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'u'));
     const hour = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'H'));

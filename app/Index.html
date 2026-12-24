@@ -49,6 +49,8 @@ main{padding:6px 10px 40px;max-width:900px;margin:0 auto}
 .src{align-self:flex-start;text-align:start;font-size:11px;color:var(--mute);margin-bottom:2px}
 .ratio{font-size:16px;color:var(--ink)}
 .ratio b{font-size:20px;font-weight:700;color:var(--acc)}
+.clu{font-size:13px;font-weight:700;color:var(--acc);white-space:nowrap}
+.ln a{color:inherit}
 .loan{color:var(--loan);font-size:14px;font-weight:700;white-space:nowrap}
 .kv{font-size:12.5px;color:var(--mute);line-height:1.35}
 .kv b{color:var(--ink);font-weight:500}
@@ -199,7 +201,19 @@ function card(it) {
   if (it.mkt) tags.push(`<span class="tag">${esc(it.mkt)}</span>`);
 
   let lines = '';
-  if (it.kind !== 'plan') {
+  if (it.group) {
+    lines = it.group.map(g => {
+      const role = [g.ofcps, g.major && g.major !== '-' ? g.major : ''].filter(Boolean).join(' · ');
+      const u = 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=' + encodeURIComponent(g.rcept);
+      let what = '';
+      if (g.kind === 'plan' && g.plan) what = `${esc(g.plan.typ || (g.plan.c === 'G' ? '증여' : '매수') + ' 계획')}${g.plan.q ? ' ' + sh(g.plan.q) : ''}`;
+      else if (g.lines.length) {
+        const l = g.lines[0], q = g.lines.reduce((a, x) => a + Math.abs(x.q), 0);
+        what = `${esc(l.r.replace(/\((\+|-)\)$/, ''))} ${sh(q)}${l.p ? ' @' + Math.round(l.p).toLocaleString('ko-KR') : ''}`;
+      }
+      return `<div class="ln"><a href="${u}" target="_blank" rel="noopener"><b>${esc(g.flr)}</b></a>${role ? ` <span class="sub">${esc(role)}</span>` : ''}<br>${what}${g.amount ? ` · <b>${won(g.amount)}</b>` : ''}${g.fund && g.fund.loan ? ` <span class="loan">(차입금 ${won(g.fund.loan)})</span>` : ''}${g.err ? ' <span class="est">원문 확인 필요</span>' : ''}</div>`;
+    }).join('');
+  } else if (it.kind !== 'plan') {
     lines = it.lines.slice(0, 4).map(l =>
       `<div class="ln">${l.w ? esc(l.w) + ' · ' : ''}${esc(l.r.replace(/\((\+|-)\)$/, ''))} ${sh(l.q)}${l.d ? ' · ' + d8(l.d) : ''}${l.p ? ' · @' + Math.round(l.p).toLocaleString('ko-KR') : ''}</div>`).join('');
     if (it.lines.length > 4) lines += `<div class="ln sub">외 ${it.lines.length - 4}건</div>`;
@@ -222,14 +236,15 @@ function card(it) {
   const who = [it.flr, it.ofcps, it.major && it.major !== '-' ? it.major : ''].filter(Boolean).map(esc).join(' · ');
   const url = 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=' + encodeURIComponent(it.rcept);
 
+  const clu = it.group ? `<span class="clu">(군집${it.gift > it.buy ? '증여' : '매수'} ${new Set(it.group.map(g => g.flr)).size}명)</span>` : '';
   return `<div class="card">
     <div>
-      <div class="nm">${esc(it.corp)}</div>
-      <div class="sub">${who}</div>
+      <div class="nm">${esc(it.corp)} ${clu}</div>
+      ${it.group ? '' : `<div class="sub">${who}</div>`}
       <div class="tags">${tags.join('')}</div>
       ${lines}
       ${it.err ? '<div class="ln est">원문을 읽지 못했어요. 원문 버튼으로 확인해 주세요.</div>' : ''}
-      <div class="acts"><button data-cc="${esc(it.cc)}" data-nm="${esc(it.corp)}">상세 일정</button><a href="${url}" target="_blank" rel="noopener">원문</a><button class="pfb" data-code="${esc(it.code)}" data-nm="${esc(it.corp)}" data-cap="${esc(it.cap || '')}" data-at="${esc(it.capAt || '')}">종목설명</button></div>
+      <div class="acts"><button data-cc="${esc(it.cc)}" data-nm="${esc(it.corp)}">상세 일정</button>${it.group ? '' : `<a href="${url}" target="_blank" rel="noopener">원문</a>`}<button class="pfb" data-code="${esc(it.code)}" data-nm="${esc(it.corp)}" data-cap="${esc(it.cap || '')}" data-at="${esc(it.capAt || '')}">종목설명</button></div>
     </div>
     <div class="r">
       ${it.capAt ? `<span class="src">네이버 금융 ${esc(it.capAt)} 기준</span>` : ''}
@@ -245,13 +260,39 @@ function card(it) {
   </div>`;
 }
 
+// 같은 회사 공시를 보고자가 2명 이상이면 한 카드로 묶습니다(군집매수·군집증여).
+function grouped(src) {
+  const by = new Map();
+  src.forEach(i => { const k = i.cc || i.corp; if (!by.has(k)) by.set(k, []); by.get(k).push(i); });
+  const out = [];
+  for (const arr of by.values()) {
+    if (arr.length < 2 || new Set(arr.map(i => i.flr)).size < 2) { out.push(...arr); continue; }
+    arr.sort((a, b) => (b.amount || 0) - (a.amount || 0));
+    const seen = new Set(); let buy = 0, gift = 0, loan = 0, ftot = 0; const lenders = [];
+    arr.forEach(i => {
+      const k = i.flr + '|' + Math.round(i.amount || 0); // 같은 사람의 같은 거래가 두 공시에 나오면 한 번만
+      if (seen.has(k)) return; seen.add(k);
+      buy += i.buy || 0; gift += i.gift || 0;
+      if (i.fund && i.fund.loan) { loan += i.fund.loan; ftot += i.fund.total || 0; (i.fund.lenders || []).forEach(x => lenders.includes(x) || lenders.push(x)); }
+    });
+    const f = arr.find(i => i.cap) || arr[0], amount = buy + gift;
+    out.push(Object.assign({}, f, {
+      group: arr, kind: arr.every(i => i.kind === 'plan') ? 'plan' : f.kind, buy, gift, amount,
+      est: arr.some(i => i.est), err: 0, lines: [], plan: null, rcept: arr.map(i => i.rcept).sort().pop(),
+      ratio: f.cap && amount ? amount / f.cap * 100 : null,
+      fund: loan ? { loan, total: ftot, lenders } : null
+    }));
+  }
+  return out;
+}
+
 function render() {
   const L = $('list');
   if (!data) { L.innerHTML = ''; return; }
-  let items = data.items.slice();
+  let items = grouped(data.items);
   if (filt === 'buy') items = items.filter(i => i.buy || (i.kind === 'plan' && i.plan && i.plan.c === 'B'));
   if (filt === 'gift') items = items.filter(i => i.gift || (i.kind === 'plan' && i.plan && i.plan.c === 'G'));
-  if (filt === 'plan') items = items.filter(i => i.kind === 'plan');
+  if (filt === 'plan') items = items.filter(i => i.kind === 'plan' || (i.group && i.group.some(g => g.kind === 'plan')));
   const s = $('sort').value;
   const key = { amt: i => i.amount || 0, ratio: i => i.ratio || 0, ins: i => (i.ins && i.ins.total) || 0, time: i => Number(i.rcept) }[s];
   items.sort((a, b) => key(b) - key(a));

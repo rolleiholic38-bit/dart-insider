@@ -68,7 +68,11 @@ export function searchStep(ctx, deadline) {
 
   // 5) 바뀐 종목의 검색 결과 파일 만들기
   const byCode = {};
-  (meta.list || []).forEach(x => { byCode[x[0]] = x; });
+  (meta.list || []).forEach(x => {
+    byCode[x[0]] = x;
+    // 주가만 받아 두고 결과 파일을 아직 못 만든 종목도 채웁니다.
+    if (!existsSync(path.join(OUT, x[0] + '.json')) && existsSync(path.join(PX, x[0] + '.json'))) changed.add(x[0]);
+  });
   for (const sc of changed) {
     const x = byCode[sc]; if (!x) continue;
     try { wj(path.join(OUT, sc + '.json'), buildOut(ctx, x, today)); } catch (e) { log('결과 파일 오류', sc, e.message); }

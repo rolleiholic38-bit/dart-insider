@@ -40,6 +40,9 @@ export function searchStep(ctx, deadline) {
     addNewRows(ctx, meta, today, byCc, quotaOk);
     save();
 
+    // 2-1) 섹터검색용 기업개요 (네이버 종목분석, 30일마다)
+    const dsDeadline = Date.now() + left() * 0.2;
+    stat.desc = updateDescs(ctx, meta, today, () => Date.now() < dsDeadline);
     // 3) 주가 (시간의 절반까지만)
     const pxDeadline = Date.now() + left() * 0.5;
     stat.px = updatePrices(ctx, meta, today, hour, () => Date.now() < pxDeadline, changed);
@@ -217,6 +220,30 @@ function addNewRows(ctx, meta, today, byCc, quotaOk) {
   });
 }
 
+/* ---------- 기업개요 (섹터검색) ---------- */
+function updateDescs(ctx, meta, today, ok) {
+  const f = path.join(DIR, 'desc.json');
+  const ds = rj(f, {});
+  const old = ctx.ymdShift_(today, -30);
+  const need = meta.list.filter(x => !ds[x[0]] || ds[x[0]][0] < old);
+  let n = 0;
+  for (let i = 0; i < need.length && ok(); i += 20) {
+    const chunk = need.slice(i, i + 20);
+    let rs;
+    try { rs = G.UrlFetchApp.fetchAll(chunk.map(x => ({ url: 'https://navercomp.wisereport.co.kr/v2/company/c1010001.aspx?cmp_cd=' + x[0], headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.naver.com/' } }))); } catch (e) { log('기업개요 오류', e.message); break; }
+    rs.forEach((r, k) => {
+      if (r.getResponseCode() !== 200) return;
+      let sum = [];
+      try { sum = ctx.wiseSummary_(r.getContentText('UTF-8')); } catch (e) {}
+      ds[chunk[k][0]] = [today, sum.join(' ').slice(0, 600)];
+      n++;
+    });
+  }
+  if (n) wj(f, ds);
+  if (n || need.length) log('기업개요', n + '종목 받음', '남은 종목', need.length - n);
+  return n;
+}
+
 /* ---------- 주가 ---------- */
 function updatePrices(ctx, meta, today, hour, ok, changed) {
   const stamp = hour >= 16 ? today : ctx.ymdShift_(today, -1);
@@ -345,7 +372,7 @@ const isTr = nm => { const s = String(nm || '').replace(/\s+/g, ''); return s.in
 
 function compact(d) {
   if (d.t === 'plan') return { pl: { c: d.c, typ: d.typ || '', q: d.q || null, per: d.per || '', who: (d.who || []).slice(0, 4), amt: d.amt || null } };
-  const o = { l: (d.l || []).filter(l => !(l.c === 'B' && /(선택권|청구권|행사|인수권|전환)/.test(l.r || ''))).map(l => ({ c: l.c, d: l.d, w: l.w, q: l.q, p: l.p })), r1: 1 };
+  const o = { l: (d.l || []).filter(l => !(l.c === 'B' && /(선택권|청구권|행사|인수권|전환)/.test(l.r || ''))).map(l => ({ c: l.c, d: l.d, w: l.w, q: l.q, p: l.p, b: l.b })), r1: 1 };
   if (d.fund && d.fund.loan) o.f = d.fund;
   if (d.t === 'big') { o.rv = 1; if (d.ratio) o.ratio = d.ratio; }
   return o;
@@ -416,6 +443,9 @@ export function exportSearch(site) {
   if (existsSync(OUT)) cpSync(OUT, dst, { recursive: true });
   const have = new Set(existsSync(OUT) ? readdirSync(OUT).map(f => f.replace('.json', '')) : []);
   const list = ((meta && meta.list) || []).filter(x => have.has(x[0])).map(x => [x[2], x[0], x[3], meta.built[x[1]] ? 1 : 0]);
+  const ds = rj(path.join(DIR, 'desc.json'), {}), dout = {};
+  Object.keys(ds).forEach(sc => { if (ds[sc][1]) dout[sc] = ds[sc][1]; });
+  wj(path.join(dst, 'desc.json'), dout);
   wj(path.join(dst, 'list.json'), { at: meta && meta.at, total: ((meta && meta.list) || []).length, ready: list.filter(x => x[3]).length, list });
   return list.length;
 }

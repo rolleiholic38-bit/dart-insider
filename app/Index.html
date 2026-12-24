@@ -24,6 +24,8 @@ header input[type=date]{flex:1 1 140px}
 .qs .sub{white-space:nowrap}
 .qs .msg{padding:10px 12px;margin:0}
 .lo{color:var(--loan);font-weight:700}
+.sres button{display:block;width:100%;text-align:start;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);padding:10px 2px;min-height:44px}
+.sres mark{background:var(--tr);color:#000;border-radius:3px;padding:0 2px}
 button{cursor:pointer}
 button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
 button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
@@ -108,6 +110,7 @@ td a{color:inherit}
     <input id="day" type="date" aria-label="날짜">
     <button id="next" aria-label="다음날">▶</button>
     <div class="qw" id="qw" hidden><input id="q" type="search" placeholder="종목검색" autocomplete="off" aria-label="종목검색" enterkeyhint="search"><div id="qs" class="qs" role="listbox" hidden></div></div>
+    <div class="qw" id="sw" hidden><input id="sq" type="search" placeholder="섹터검색" autocomplete="off" aria-label="섹터검색 (기업개요에 들어 있는 낱말)" enterkeyhint="search"></div>
     <button id="go" class="pri">새로고침</button>
     <button id="set" aria-label="설정">설정</button>
   </div>
@@ -267,7 +270,7 @@ function card(it) {
     </div>
     <div class="r">
       ${it.capAt ? `<span class="src">네이버 금융 ${esc(it.capAt)} 기준</span>` : ''}
-      <div class="amt ${isGift ? 'g' : ''}">${it.amount ? won(it.amount) : '금액 확인'}${it.fund && it.fund.loan ? ` <span class="loan">(차입금 ${won(it.fund.loan)})</span>` : ''}</div>
+      ${it.inst && !it.amount ? `<div class="amt" style="color:var(--mute);font-size:17px">기관 보유비율<br>${it.inst.b != null ? Number(it.inst.b).toFixed(2) + '% → ' : ''}${it.inst.a != null ? Number(it.inst.a).toFixed(2) + '%' : (it.inst.dq ? (it.inst.dq > 0 ? '+' : '') + sh(it.inst.dq) : '')}` : `<div class="amt ${isGift ? 'g' : ''}">${it.amount ? won(it.amount) : '금액 확인'}`}${it.fund && it.fund.loan ? ` <span class="loan">(차입금 ${won(it.fund.loan)})</span>` : ''}</div>
       ${it.fund && it.fund.loan ? `<span class="kv" style="color:var(--loan)">취득자금 ${won(it.fund.total || (it.fund.own + it.fund.loan + it.fund.other))} 중 차입 ${it.fund.total ? Math.round(it.fund.loan / it.fund.total * 100) + '%' : ''}${it.fund.lenders && it.fund.lenders.length ? ' · ' + esc(it.fund.lenders.join(', ')) : ''}</span>` : ''}${it.est && it.amount ? '<span class="kv est">(추정: 현재가 기준)</span>' : ''}
       <span class="kv">당일 시총 <b>${won(it.cap)}</b></span>
       <span class="ratio">시총 대비 <b>${pct(it.ratio)}</b></span>
@@ -282,7 +285,7 @@ function card(it) {
 // 같은 회사 공시를 보고자가 2명 이상이면 한 카드로 묶습니다(군집매수·군집증여).
 function grouped(src) {
   const by = new Map();
-  src.forEach(i => { const k = i.cc || i.corp; if (!by.has(k)) by.set(k, []); by.get(k).push(i); });
+  src.forEach(i => { const k = (i.cc || i.corp) + (i.inst ? '|inst|' + i.rcept : ''); if (!by.has(k)) by.set(k, []); by.get(k).push(i); });
   const out = [];
   for (const arr of by.values()) {
     if (arr.length < 2 || new Set(arr.map(i => i.flr)).size < 2) { out.push(...arr); continue; }
@@ -423,6 +426,7 @@ async function openSch(cc, nm) {
 function ratioTxt(e) {
   const f = v => v == null ? '?' : Number(v).toFixed(2) + '%';
   const up = e.b == null || e.a >= e.b;
+  if (e.a == null && e.dq) return `<b style="color:var(--mute)">기관</b> 보유 <b style="color:${e.dq > 0 ? 'var(--acc)' : '#2f6fde'}">${e.dq > 0 ? '+' : '-'}${sh(e.dq)}</b>`;
   return `<b style="color:var(--mute)">기관</b> 보유비율 ${f(e.b)} → <b style="color:${up ? 'var(--acc)' : '#2f6fde'}">${f(e.a)}</b>`;
 }
 
@@ -602,8 +606,38 @@ async function openStock(sc, nm) {
     <div class="msg">여러 공시에 같은 거래가 나오면 한 번만 넣었어요. 날짜를 누르면 원문이 열려요.${s.at ? ' · ' + esc(s.at) + ' 기준' : ''}</div>`;
   drawPx(s);
 }
+let sDesc = null;
+const reEsc = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+async function sectorSearch() {
+  const raw = $('sq').value.trim(); if (!raw) return;
+  const tok = ++dlgTok;
+  $('schT').textContent = `"${raw}" 섹터검색`;
+  $('schB').innerHTML = '<div class="msg">기업개요에서 찾는 중…</div>';
+  if ($('sch').showModal) $('sch').showModal(); else $('sch').setAttribute('open', '');
+  $('sq').blur();
+  if (!sDesc) [sDesc] = await Promise.all([getJson('data/s/desc.json'), loadIdx()]);
+  if (tok !== dlgTok) return;
+  if (!sDesc || !sIdx) { $('schB').innerHTML = '<div class="msg">섹터검색 자료를 아직 만드는 중이에요.</div>'; return; }
+  const words = raw.split(/\s+/).filter(Boolean), q = words.map(w => w.toLowerCase());
+  const hits = sIdx.list.filter(x => { const t = (sDesc[x[1]] || '').toLowerCase(); return t && q.every(w => t.includes(w)); });
+  const snip = t => {
+    const i = Math.max(0, t.toLowerCase().indexOf(q[0])), a = Math.max(0, i - 40);
+    let h = esc((a ? '…' : '') + t.slice(a, a + 140) + (t.length > a + 140 ? '…' : ''));
+    words.forEach(w => { h = h.replace(new RegExp(reEsc(esc(w)), 'gi'), m => '<mark>' + m + '</mark>'); });
+    return h;
+  };
+  const total = Object.keys(sDesc).length;
+  $('schB').innerHTML = `<div class="kv">기업개요에 "${esc(raw)}"가 들어 있는 종목 <b>${hits.length}개</b> · 시가총액 큰 순</div>
+    <div class="sres">${hits.slice(0, 200).map(x => `<button data-sc="${esc(x[1])}" data-nm="${esc(x[0])}"><b>${esc(x[0])}</b> <span class="sub">${esc(x[1])} · ${esc(x[2] || '')}</span><br><span class="sub">${snip(sDesc[x[1]])}</span></button>`).join('')}</div>
+    ${hits.length > 200 ? '<div class="msg">앞의 200개만 보여요. 낱말을 하나 더 띄어 넣으면 모두 들어간 종목만 남아요.</div>' : ''}
+    <div class="msg">종목을 누르면 3년 주가·내부자 거래가 열려요. 기업개요는 네이버 증권 종목분석에서 받아요${sIdx.total && total < sIdx.total ? ` (지금 ${total}/${sIdx.total}종목 받음)` : ''}.</div>`;
+}
+$('schB').addEventListener('click', ev => { const b = ev.target.closest('.sres button[data-sc]'); if (b) openStock(b.dataset.sc, b.dataset.nm); });
+
 if (STATIC) {
   $('qw').hidden = false;
+  $('sw').hidden = false;
+  $('sq').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); sectorSearch(); } });
   let qt = null;
   $('q').addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(suggest, 120); });
   $('q').addEventListener('focus', () => { loadIdx(); if ($('q').value) suggest(); });

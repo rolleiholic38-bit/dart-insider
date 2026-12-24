@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v21';
+var APP_VERSION = '12-25 v22';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -394,15 +394,17 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
     (m.cap && d.scale && d.scale.total ? Math.round(m.cap / d.scale.total) : null);
 
   // 이 공시의 금액
-  var buy = 0, gift = 0, est = false, lines = [];
+  var buy = 0, gift = 0, est = false, lines = [], inst = null;
   if (d.t !== 'plan') {
     (d.l || []).forEach(function (l) {
       var p = l.p || price;
       lines.push({ r: l.r, d: l.d, w: l.w || '', q: l.q, p: l.p, amt: p ? Math.abs(l.q) * p : null });
     });
     // 한 공시 안에서도 증여는 주는 쪽·받는 쪽이 같이 나올 수 있어 일정 계산과 같은 방식으로 셉니다.
-    var one = events_([{ n: x.rcept_no, d: ymd, f: x.flr_nm, k: d.t }], docs, price);
+    var one = events_([{ n: x.rcept_no, d: ymd, f: x.flr_nm, k: d.t }], docs, price, false, true);
     buy = one.buy; gift = one.gift; est = one.est;
+    var rr = one.list.filter(function (e) { return e.c === 'R'; });
+    if (rr.length) inst = { w: rr[0].w, b: rr[0].b, a: rr[0].a, dq: rr[0].dq || null };
   } else {
     var amtP = d.amt || ((d.q && (d.p || price)) ? d.q * (d.p || price) : null);
     if (!d.amt && !d.p) est = true;
@@ -447,7 +449,8 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
     kind: d.t,
     plan: d.t === 'plan' ? { c: d.c, q: d.q || null, p: d.p || null, amt: d.amt || null, per: d.per || '', pur: d.pur || '', typ: d.typ || '', scale: d.scale || null, who: d.who || [] } : null,
     err: d.err ? 1 : 0,
-    fund: d.fund || null,
+    fund: inst ? null : (d.fund || null),
+    inst: inst,
     lines: lines,
     buy: buy, gift: gift, amount: amount, est: est,
     cap: m.cap || null,
@@ -479,27 +482,37 @@ function events_(rows, docs, price, withSell, instRatio) {
       if (d.ratio) ratios.push({ d: r.d, w: r.f, c: 'R', b: d.ratio.b, a: d.ratio.a, n: r.n, src: '대량보유' });
       return;
     }
-    var cnt = {};
+    var cnt = {}, instQ = {};
     (d.l || []).forEach(function (l) {
       if (l.c === 'S' && !withSell) return;
       if (l.c === 'B' && l.r && NOTBUY_RE.test(l.r)) return; // 예전에 매수로 읽힌 선택권 행사 등
+      // 대량보유·최대주주변동에서 변동 전 0주이고 단가가 없는 줄은 '처음 적힌 보유분'이지 매수가 아닙니다.
+      if ((r.k === 'mx' || r.k === 'big') && (l.c === 'B' || l.c === 'S') && l.b === 0 && !l.p) return;
+      // 회사가 낸 신고서에서 줄의 이름을 못 읽었으면, 보고 회사 이름을 거래자로 쓰지 않습니다.
+      var lw = l.w || (r.k === 'mx' ? '' : r.f);
+      // 줄의 이름이 기관(국민연금 등)이면 매수·매도로 세지 않고 보유 변화 한 줄로
+      if (instRatio && lw && isInst_(lw) && l.c !== 'GI' && l.c !== 'GO') { instQ[lw] = (instQ[lw] || 0) + l.q; return; }
+      if (!lw && r.k === 'mx') lw = '최대주주 등(이름 확인 필요)';
       var q = Math.abs(l.q);
       var isGift = l.c === 'GI' || l.c === 'GO';
-      var key = isGift ? l.d + '|' + q : personKey_(l.w || r.f) + '|' + l.d + '|' + q;
+      var key = isGift ? l.d + '|' + q : personKey_(lw) + '|' + l.d + '|' + q;
       var pool = l.c === 'S' ? sells : buys;
       var slot = isGift ? (gifts[key] = gifts[key] || { e: null, ci: 0, co: 0, give: '', take: '' }) : (pool[key] = pool[key] || { e: null, c: 0 });
       var ck = (isGift ? l.c : l.c === 'S' ? 'S' : 'B') + '#' + key;
       cnt[ck] = (cnt[ck] || 0) + 1;
       if (isGift) {
-        if (l.c === 'GI') { slot.ci = Math.max(slot.ci, cnt[ck]); if (!slot.take) slot.take = l.w || r.f; }
-        else { slot.co = Math.max(slot.co, cnt[ck]); if (!slot.give) slot.give = l.w || r.f; }
+        if (l.c === 'GI') { slot.ci = Math.max(slot.ci, cnt[ck]); if (!slot.take) slot.take = lw; }
+        else { slot.co = Math.max(slot.co, cnt[ck]); if (!slot.give) slot.give = lw; }
       } else slot.c = Math.max(slot.c, cnt[ck]);
       if (withSell) { slot.ns = slot.ns || []; if (slot.ns.indexOf(r.n) < 0) slot.ns.push(r.n); }
-      if (!slot.e) slot.e = { d: l.d || r.d, w: l.w || r.f, q: q, p: l.p || null, src: KIND_LABEL[r.k] || '', n: r.n };
+      if (!slot.e) slot.e = { d: l.d || r.d, w: lw, q: q, p: l.p || null, src: KIND_LABEL[r.k] || '', n: r.n };
       else {
         if (!slot.e.p && l.p) slot.e.p = l.p;
         if (r.k === 'own' && slot.e.src !== '소유보고') { slot.e.src = '소유보고'; slot.e.n = r.n; }
       }
+    });
+    Object.keys(instQ).forEach(function (w) {
+      ratios.push({ d: r.d, w: w, c: 'R', b: d.ratio ? d.ratio.b : null, a: d.ratio ? d.ratio.a : null, dq: instQ[w], n: r.n, src: KIND_LABEL[r.k] || '' });
     });
   });
   var list = [], buy = 0, gift = 0, sell = 0, est = false;
@@ -735,6 +748,8 @@ var REASON_RE = /^(장내|장외|시간외|블록|대량)?\s*(매수|매도|취�
 function parseOwn_(tables, kind) {
   var lines = [], n = 0;
   tables.forEach(function (rows) {
+    var maxLen = 0, lastWho = '';
+    rows.forEach(function (c) { if (c.length > maxLen) maxLen = c.length; });
     // 머리행에서 "증감"과 "변동 후" 칸의 순서를 봅니다. 없으면 보고서 종류별 기본 순서.
     var order = kind === 'mx' ? null : 'bqa';
     for (var h = 0; h < rows.length; h++) {
@@ -776,6 +791,9 @@ function parseOwn_(tables, kind) {
         }
         if (k > ri || kind !== 'own') nums.push(num_(cv));
       }
+      // 이름 칸이 위 줄과 합쳐져(rowspan) 빠진 줄은 위 줄의 이름을 이어 씁니다.
+      if (who && cells.length >= maxLen - 1) lastWho = who;
+      else if (!who && cells.length < maxLen && lastWho) who = lastWho;
       if (kindTxt && NONSTOCK_RE.test(kindTxt)) return;
       var tri = triple_(nums, sign, order);
       if (!tri) return;

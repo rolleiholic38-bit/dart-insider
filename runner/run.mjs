@@ -88,6 +88,19 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     const { ymd, out } = runOnce(ctx, process.env.YMD);
     console.log(`done ${ymd}: ${out.items.length} items`);
     if (process.env.DEBUG_CODE) { try { debugItem(ctx, ymd, process.env.DEBUG_CODE); } catch (e) { console.log('debug 오류', e.message); } }
+    // 지난 평일 중 아직 안 만든 날짜(또는 덜 끝난 날짜)를 채웁니다. 최근 7일까지.
+    if (!process.env.YMD) {
+      const res = ctx.store_('result'), until = Math.min(Date.now() + 8 * 60000, T0 + (JOB_MIN - 10) * 60000);
+      for (let i = 1; i <= 7 && Date.now() < until; i++) {
+        const d = ctx.ymdShift_(ymd, -i), dow = new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6))).getUTCDay();
+        if (dow === 0 || dow === 6) continue;
+        let r = res.get('r:' + d);
+        if (r && !r.pending) continue;
+        try {
+          do { r = ctx.refresh(d, Math.max(30000, Math.min(270000, until - Date.now()))); G.persist(); console.log(`지난 날짜 ${d}: ${r.items.length}건, 남은 작업 ${JSON.stringify(r.pending)}`); } while (r.pending && Date.now() < until);
+        } catch (e) { console.log('지난 날짜 오류', d, e.message); break; }
+      }
+    }
     // 종목검색 자료 모으기: 평일 낮(7~22시)에는 짧게, 밤·주말에는 길게
     const dow = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'u'));
     const hour = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'H'));

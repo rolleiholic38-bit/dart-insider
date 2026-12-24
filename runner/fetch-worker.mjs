@@ -1,0 +1,19 @@
+// 요청 묶음을 동시에 보내고 결과를 JSON으로 돌려줍니다(본 실행기는 이 결과를 동기식으로 받습니다).
+import { readFileSync } from 'node:fs';
+const reqs = JSON.parse(readFileSync(0, 'utf8'));
+const one = async (r) => {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 45000);
+      const res = await fetch(r.url, { headers: r.headers || {}, signal: ac.signal, redirect: 'follow' });
+      const buf = Buffer.from(await res.arrayBuffer());
+      clearTimeout(timer);
+      return { status: res.status, b64: buf.toString('base64') };
+    } catch (e) {
+      if (attempt === 1) return { status: 0, b64: '', error: String(e && e.message || e) };
+    }
+  }
+};
+const out = await Promise.all(reqs.map(one));
+process.stdout.write(JSON.stringify(out));

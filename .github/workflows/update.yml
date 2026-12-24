@@ -1,0 +1,53 @@
+name: DART 갱신
+
+on:
+  schedule:
+    # 한국 시간 평일 7시~22시 사이 15분마다 (GitHub 사정으로 몇 분 늦을 수 있어요)
+    - cron: '*/15 22-23 * * 0-4'
+    - cron: '*/15 0-13 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: dart-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 저장해 둔 자료 불러오기
+        uses: actions/cache/restore@v4
+        with:
+          path: store
+          key: store-${{ github.run_id }}
+          restore-keys: store-
+      - name: DART 읽기
+        run: node runner/run.mjs
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          BUDGET_MIN: 25
+      - name: 자료 저장
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: store
+          key: store-${{ github.run_id }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,76 @@
+// GitHub Actions에서 실행: DART를 읽어 store/에 쌓고, site/에 정적 페이지와 JSON 자료를 만듭니다.
+import vm from 'node:vm';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as G from './shim.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.join(HERE, '..');
+const SITE = process.env.SITE_DIR || path.join(ROOT, 'site');
+const BUDGET_MIN = Number(process.env.BUDGET_MIN || 25);
+
+export function loadApp() {
+  const ctx = vm.createContext({
+    console, JSON, Date, Math, Number, String, Object, Array, RegExp, Error, isNaN, encodeURIComponent,
+    UrlFetchApp: G.UrlFetchApp, Utilities: G.Utilities, SpreadsheetApp: G.SpreadsheetApp,
+    PropertiesService: G.PropertiesService, CacheService: G.CacheService, LockService: G.LockService,
+    Logger: G.Logger, HtmlService: {}, ScriptApp: { getProjectTriggers: () => [] }
+  });
+  vm.runInContext(readFileSync(path.join(ROOT, 'app', 'Code.gs'), 'utf8'), ctx, { filename: 'Code.gs' });
+  return ctx;
+}
+
+export function runOnce(ctx, ymdArg) {
+  const t0 = Date.now();
+  if (!process.env.DART_API_KEY) throw new Error('DART_API_KEY 비밀값이 없어요. 저장소 Settings → Secrets → Actions에 넣어 주세요.');
+  const ymd = ymdArg || ctx.ymd_(new Date());
+  let out, rounds = 0;
+  do {
+    out = ctx.refresh(ymd, 270000);
+    rounds++;
+    G.persist();
+    console.log(`round ${rounds}: items ${out.items.length}, pending ${JSON.stringify(out.pending)}`);
+  } while (out.pending && Date.now() - t0 < (BUDGET_MIN - 5) * 60000);
+  return { ymd, out };
+}
+
+export function exportSite(ctx) {
+  rmSync(SITE, { recursive: true, force: true });
+  for (const d of ['data/r', 'data/sched', 'data/pf']) mkdirSync(path.join(SITE, d), { recursive: true });
+  const res = ctx.store_('result'), sched = ctx.store_('sched');
+  const dates = [];
+  for (const k of G.sheetKeys('result')) {
+    const m = k.match(/^r:(\d{8})$/); if (!m) continue;
+    const v = res.get(k); if (!v) continue;
+    writeFileSync(path.join(SITE, 'data/r', m[1] + '.json'), JSON.stringify(v));
+    dates.push(m[1]);
+  }
+  for (const k of G.sheetKeys('sched')) {
+    const m = k.match(/^sc2:(\d+):(\d{8})$/); if (!m) continue;
+    const v = sched.get(k); if (v) writeFileSync(path.join(SITE, 'data/sched', m[1] + '_' + m[2] + '.json'), JSON.stringify(v));
+  }
+  for (const [k, v] of G.cacheEntries('pf3:')) writeFileSync(path.join(SITE, 'data/pf', k.slice(4) + '.json'), v);
+  dates.sort();
+  writeFileSync(path.join(SITE, 'data/index.json'), JSON.stringify({
+    latest: dates[dates.length - 1] || null, dates, ver: ctx.APP_VERSION,
+    built: ctx.Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm')
+  }));
+  const html = readFileSync(path.join(ROOT, 'app', 'Index.html'), 'utf8')
+    .replace('<head>', '<head>\n<script>window.STATIC_SITE = true;</script>');
+  writeFileSync(path.join(SITE, 'index.html'), html);
+  writeFileSync(path.join(SITE, '.nojekyll'), '');
+  return dates;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  const ctx = loadApp();
+  try {
+    const { ymd, out } = runOnce(ctx, process.env.YMD);
+    console.log(`done ${ymd}: ${out.items.length} items`);
+  } finally {
+    G.persist();
+    const dates = exportSite(ctx);
+    console.log('site dates', dates.join(','));
+  }
+}

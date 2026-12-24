@@ -56,7 +56,7 @@ export function exportSite(ctx) {
   let pfN = 0, pfE = 0, pfR = 0;
   for (const [k, v] of G.cacheEntries('pf4:')) {
     writeFileSync(path.join(SITE, 'data/pf', k.slice(4) + '.json'), v);
-    try { const o = JSON.parse(v); pfN++; if (o.pf.estSrc) pfE++; if (o.pf.reports && o.pf.reports.length) pfR++; if (pfN === 1) console.log('종목설명 예시', k, JSON.stringify(o.pf.per), o.pf.estNote || '', JSON.stringify((o.pf.reports || [])[0] || null)); } catch (e) {}
+    try { const o = JSON.parse(v); pfN++; if (o.pf.estSrc) pfE++; if (o.pf.reports && o.pf.reports.length) pfR++; if (pfN === 1) console.log('종목설명 예시', k, JSON.stringify(o.pf.per), o.pf.estNote || '', o.pf.repNote || '', JSON.stringify(o.pf.val || null), JSON.stringify(o.pf.now || null), JSON.stringify((o.pf.reports || [])[0] || null)); } catch (e) {}
   }
   console.log(`종목설명 ${pfN}개 · 예상 실적 붙은 것 ${pfE} · 리포트 있는 것 ${pfR}`);
   dates.sort();

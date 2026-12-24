@@ -458,7 +458,7 @@ function drawPx(s) {
     const mx = Math.max(1, ...ms.map(tot), ...pboxes.map(p => p.amt));
     const BH = bB - bT;
     g += `<line x1="${L}" x2="${W - R}" y1="${bB}" y2="${bB}" style="stroke:var(--line)"/>`;
-    g += `<text x="${L - 6}" y="${bT + 8}" text-anchor="end" style="fill:var(--mute);font-size:11px">${won(mx)}</text>`;
+    if (mx > 1) g += `<text x="${L - 6}" y="${bT + 8}" text-anchor="end" style="fill:var(--mute);font-size:11px">${won(mx)}</text>`;
     ms.forEach((m, i) => {
       const a = t(m.m + '01');
       const nx = i + 1 < ms.length ? t(ms[i + 1].m + '01') : tb;
@@ -489,6 +489,13 @@ function drawPx(s) {
   pxRo = new ResizeObserver(draw); pxRo.observe(svg); draw();
 }
 
+function valTbl(pf) {
+  const rows = (pf.val || []).concat(pf.now ? [{ t: '현재', per: pf.now.per, pbr: pf.now.pbr, now: 1 }] : []).concat(pf.valE || []);
+  if (!rows.length) return '';
+  const f = v => v == null ? '-' : Number(v).toFixed(2);
+  return `<h3>PER · PBR <span class="sub">(배)</span></h3><table><thead><tr><th>기간</th><th style="text-align:end">PER</th><th style="text-align:end">PBR</th></tr></thead><tbody>${rows.map(r => `<tr${r.now ? ' style="font-weight:700"' : ''}><td>${esc(r.t)}</td><td class="n">${f(r.per)}</td><td class="n">${f(r.pbr)}</td></tr>`).join('')}</tbody></table>`;
+}
+
 async function openPf(code, nm, cap0, at0) {
   const tok = ++dlgTok;
   $('schT').textContent = nm + ' 종목설명';
@@ -511,6 +518,7 @@ async function openPf(code, nm, cap0, at0) {
       <h3>기업개요</h3>${pf.sum.length ? '<ul class="sum">' + pf.sum.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '<div class="msg">기업개요가 없어요.</div>'}
       <h3>연간 실적 <span class="sub">(억원)</span></h3>${tbl(0, pf.na)}
       <h3>분기 실적 <span class="sub">(억원)</span></h3>${tbl(pf.na, pf.per.length)}
+      ${valTbl(pf)}
       <h3>증권사 리포트</h3>${pf.reports && pf.reports.length ? '<table><tbody>' + pf.reports.map(r => `<tr><td>${esc(r.d)}</td><td><a href="${esc(r.u)}" target="_blank" rel="noopener">${esc(r.t)}</a>${r.pdf ? ` · <a href="${esc(r.pdf)}" target="_blank" rel="noopener">PDF</a>` : ''}</td><td>${esc(r.b)}</td></tr>`).join('') + '</tbody></table>' : '<div class="msg">네이버 리서치에 올라온 리포트가 없어요.</div>'}
       <div class="msg">(E)는 증권사 예상치예요${pf.estSrc ? ' (' + esc(pf.estSrc) + ')' : ''}. 출처: 네이버 증권 종목분석·리서치 · ${link}</div>`;
   } catch (e) { if (tok === dlgTok) $('schB').innerHTML = `<div class="msg">오류: ${esc((e && e.message) || e)}</div>`; }
@@ -567,8 +575,8 @@ async function openStock(sc, nm) {
     <td>${esc(e.w)}</td>
     <td><b style="${KIND[e.c][1]}">${KIND[e.c][0]}</b> ${e.q ? sh(e.q) : ''}${e.p ? '<br><span class="sub">@' + Math.round(e.p).toLocaleString('ko-KR') + '</span>' : ''}<br><span class="sub">${esc(e.src)}</span></td>
     <td class="n">${won(e.amt)}${e.est ? '<span class="est">*</span>' : ''}${e.loan ? `<br><span class="lo">(차입금 ${won(e.loan)})</span>${e.lenders && e.lenders.length ? '<br><span class="sub">' + esc(e.lenders.join(', ')) + '</span>' : ''}` : ''}</td></tr>`).join('');
-  const wait = !s.ready ? `<div class="msg est">이 종목의 내부자 공시를 아직 모으는 중이에요${s.all ? ` (${s.done}/${s.all}건 읽음)` : ''}. 시가총액이 큰 종목부터 차례로 채우고 있어요.</div>` : '';
-  $('schB').innerHTML = `<div class="kv">${s.mkt ? esc(s.mkt) + ' · ' : ''}최근 3년 매수 <b>${won(s.buy)}</b> · 매도 <b>${won(s.sell)}</b> · 증여 <b>${won(s.gift)}</b>${s.loan ? ` · <span class="lo">차입금 매수 ${won(s.loan)}</span>` : ''}</div>
+  const wait = !s.ready ? `<div class="kv est" style="font-size:14px;margin:4px 0 8px"><b>내부자 공시를 아직 다 읽지 못한 종목이에요${s.all ? ` (${s.done}/${s.all}건 읽음)` : ''}.</b> 지금 보이는 막대와 표는 일부이고, 매수·매도·증여가 없다는 뜻이 아니에요. 시가총액이 큰 종목부터 차례로 채우는 중이에요.${sIdx && sIdx.total ? ` (현재 ${sIdx.ready}/${sIdx.total}종목 완료)` : ''}</div>` : '';
+  $('schB').innerHTML = `${s.ready ? `<div class="kv">${s.mkt ? esc(s.mkt) + ' · ' : ''}최근 3년 매수 <b>${won(s.buy)}</b> · 매도 <b>${won(s.sell)}</b> · 증여 <b>${won(s.gift)}</b>${s.loan ? ` · <span class="lo">차입금 매수 ${won(s.loan)}</span>` : ''}</div>` : ''}
     ${wait}
     ${s.trN ? `<div class="kv">자사주 취득결정·신탁계약 <b style="color:var(--tr)">${s.trN}건</b>${s.tr ? ' · <b>' + won(s.tr) + '</b>' : ''}</div>` : ''}
     ${planBox(s.plans)}

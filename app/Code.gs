@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v16';
+var APP_VERSION = '12-25 v17';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -953,6 +953,9 @@ function parseNaver_(html) {
   if (p) out.price = Number(p[1].replace(/,/g, ''));
   var s = html.match(/type=upjong&(?:amp;)?no=\d+"[^>]*>([^<]+)</);
   if (s) out.sector = cellText_(s[1]);
+  var pe = html.match(/id="_per"[^>]*>([\d.,\-]+)</), pb = html.match(/id="_pbr"[^>]*>([\d.,\-]+)</);
+  if (pe) out.per = Number(pe[1].replace(/,/g, '')) || null;
+  if (pb) out.pbr = Number(pb[1].replace(/,/g, '')) || null;
   out.pf = parseProfile_(html);
   return out;
 }
@@ -1001,6 +1004,7 @@ function getProfile(code) {
   if (!m.pf.sum.length && base.pf) m.pf.sum = base.pf.sum;
   if (!m.pf.per.length && base.pf && base.pf.per.length) { ['per', 'na', 'rev', 'op', 'ni'].forEach(function (k) { m.pf[k] = base.pf[k]; }); }
   m.sector = base.sector; m.cap = base.cap;
+  if (base.per || base.pbr) m.pf.now = { per: base.per || null, pbr: base.pbr || null };
   m.at = Utilities.formatDate(new Date(), CFG.TZ, 'MM/dd HH:mm');
   savePf_(code, m);
   return { code: code, pf: m.pf, sector: m.sector || '', cap: m.cap || null, at: m.at, note: m.pf.note || '' };
@@ -1041,9 +1045,11 @@ function fetchProfile_(code) {
       ['rev', 'op', 'ni'].forEach(function (k) { pf[k] = a[k].concat(q[k]); });
       pf.estSrc = 'FnGuide 컨센서스(와이즈리포트)';
     }
+    if (est.val && est.val.length) pf.val = est.val.slice(-5);
+    if (est.valE && est.valE.length) pf.valE = est.valE;
   } catch (e) { pf.estNote = String(e.message || e); }
   // 증권사 리포트 (네이버 리서치)
-  try { pf.reports = reports_(code); } catch (e) { pf.reports = []; }
+  try { var rp = reports_(code); pf.repNote = rp.diag; pf.reports = rp.slice(); } catch (e) { pf.reports = []; pf.repNote = String(e.message || e); }
   if (!pf.per.length || !pf.sum.length) pf.note = '응답 코드 ' + codes.join('/');
   return pf;
 }
@@ -1072,6 +1078,11 @@ function consensus_(code, wiseHtml) {
       return cols.map(function () { return null; });
     };
     var rv = pick(/^매출액/), op = pick(/^영업이익$/), ni = pick(/^당기순이익$/);
+    var pe = pick(/^PER/), pb = pick(/^PBR/);
+    out.val = [];
+    cols.forEach(function (c, i) { if (!c.e) out.val.push({ t: c.t, per: pe[i], pbr: pb[i] }); });
+    out.valE = [];
+    cols.forEach(function (c, i) { if (c.e) out.valE.push({ t: c.t + '(E)', per: pe[i], pbr: pb[i] }); });
     cols.forEach(function (c, i) {
       if (!c.e) return;
       out.per.push(c.t + '(E)'); out.rev.push(rv[i]); out.op.push(op[i]); out.ni.push(ni[i]);
@@ -1084,6 +1095,7 @@ function consensus_(code, wiseHtml) {
 function reports_(code) {
   var r = UrlFetchApp.fetch('https://finance.naver.com/research/company_list.naver?searchType=itemCode&itemCode=' + code, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
   var h = r.getContentText('EUC-KR'), out = [], tr, re = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+  out.diag = r.getResponseCode() + '/' + h.length + '/' + (h.match(/company_read/g) || []).length;
   while ((tr = re.exec(h)) && out.length < 6) {
     var a = tr[1].match(/company_read\.naver\?([^"']+)["'][^>]*>([\s\S]*?)<\/a>/);
     if (!a) continue;

@@ -185,7 +185,7 @@ function runRefresh_(ymd, budget) {
   codes.forEach(function (cc) {
     if (left() < 25000) return;
     var sc = corps[cc], has = null;
-    try { has = CacheService.getScriptCache().get('pf4:' + sc); } catch (e) { return; }
+    try { has = CacheService.getScriptCache().get('pf5:' + sc); } catch (e) { return; }
     if (!has) { try { getProfile(sc); } catch (e) {} }
   });
 
@@ -996,7 +996,7 @@ function parseProfile_(html) {
 function getProfile(code) {
   code = String(code || '').replace(/[^\dA-Za-z]/g, '');
   var hit = null;
-  try { hit = CacheService.getScriptCache().get('pf4:' + code); } catch (e) {}
+  try { hit = CacheService.getScriptCache().get('pf5:' + code); } catch (e) {}
   if (hit) { var o = JSON.parse(hit); o.code = code; return o; }
   var m = { pf: fetchProfile_(code) };
   var r = UrlFetchApp.fetch('https://finance.naver.com/item/main.naver?code=' + code, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
@@ -1274,7 +1274,7 @@ function checkNaver() {
 function savePf_(code, m) {
   if (!m || !m.pf || !m.pf.per.length) return;
   try {
-    CacheService.getScriptCache().put('pf4:' + code, JSON.stringify({ pf: m.pf, sector: m.sector || '', cap: m.cap || null, at: m.at || '' }), 21600);
+    CacheService.getScriptCache().put('pf5:' + code, JSON.stringify({ pf: m.pf, sector: m.sector || '', cap: m.cap || null, at: m.at || '' }), 21600);
   } catch (e) {}
 }
 

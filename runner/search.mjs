@@ -54,6 +54,8 @@ export function searchStep(ctx, deadline) {
     ((r && r.items) || []).forEach(it => push(it.cc));
     meta.trDone = meta.trDone || {};
     meta.list.forEach(x => { if (meta.built[x[1]] && !meta.trDone[x[1]]) push(x[1]); }); // 자사주 목록이 없는 예전 완료 종목
+    // 사용자가 먼저 보고 싶다고 한 종목(runner/priority.txt, 종목코드 한 줄에 하나)
+    try { readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'priority.txt'), 'utf8').split(/\s+/).forEach(sc => { const x = meta.list.find(y => y[0] === sc); if (x && !meta.built[x[1]]) push(x[1]); }); } catch (e) {}
     meta.list.forEach(x => { if (!meta.built[x[1]]) push(x[1]); });
     for (const cc of order) {
       if (left() < 60000 || !quotaOk()) break;
@@ -81,6 +83,9 @@ export function searchStep(ctx, deadline) {
   }
   meta.at = G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm');
   save();
+  const firstTodo = (meta.list || []).findIndex(x => !meta.built[x[1]]);
+  if (firstTodo >= 0) log(`시가총액 순서로 ${firstTodo + 1}번째(${meta.list[firstTodo][2]})부터 남음`);
+  ['004170'].forEach(sc => { const x = (meta.list || []).find(y => y[0] === sc); if (x) log('확인', x[2], meta.built[x[1]] ? '완료' : '남음'); });
   log(`주가 ${stat.px}종목 · 원문 ${stat.docs}건 · 완료 ${stat.built}종목 · 누적 완료 ${Object.keys(meta.built).length}/${(meta.list || []).length} · 오늘 OpenDART ${G.dartUsed()}건`);
   return stat;
 }

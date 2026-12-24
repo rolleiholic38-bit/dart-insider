@@ -52,6 +52,8 @@ export function searchStep(ctx, deadline) {
     Object.keys(meta.dirty).forEach(push);
     const r = ctx.store_('result').get('r:' + today);
     ((r && r.items) || []).forEach(it => push(it.cc));
+    meta.trDone = meta.trDone || {};
+    meta.list.forEach(x => { if (meta.built[x[1]] && !meta.trDone[x[1]]) push(x[1]); }); // 자사주 목록이 없는 예전 완료 종목
     meta.list.forEach(x => { if (!meta.built[x[1]]) push(x[1]); });
     for (const cc of order) {
       if (left() < 60000 || !quotaOk()) break;
@@ -178,29 +180,32 @@ function addNewRows(ctx, meta, today, byCc, quotaOk) {
   while (d < yest && quotaOk()) {
     d = ctx.ymdShift_(d, 1);
     try {
-      ['D', 'I'].forEach(ty => {
+      ['D', 'I', 'B'].forEach(ty => {
         for (let page = 1; page < 60; page++) {
           const j = ctx.dartJson_('list.json', { bgn_de: d, end_de: d, pblntf_ty: ty, page_no: page, page_count: 100 });
           if (j.status === '013') break;
-          (j.list || []).forEach(x => { if (x.stock_code && ctx.kindOf_(x.report_nm)) targets.push(x); });
+          (j.list || []).forEach(x => { if (x.stock_code && (ctx.kindOf_(x.report_nm) || (ty === 'B' && isTr(x.report_nm)))) targets.push(x); });
           if (page >= Number(j.total_page || 1)) break;
         }
       });
       meta.sweep = d;
     } catch (e) { log('지난 공시 목록 오류', d, e.message); break; }
   }
-  const add = {};
+  const add = {}, addTr = {};
   targets.forEach(x => {
     if (!byCc[x.corp_code] || !existsSync(path.join(CO, x.corp_code + '.json'))) return;
+    if (isTr(x.report_nm)) { (addTr[x.corp_code] = addTr[x.corp_code] || []).push({ n: x.rcept_no, d: String(x.rcept_dt || today).replace(/-/g, ''), nm: x.report_nm.replace(/\s+/g, ' ') }); return; }
     (add[x.corp_code] = add[x.corp_code] || []).push({ n: x.rcept_no, d: String(x.rcept_dt || today).replace(/-/g, ''), nm: x.report_nm, f: x.flr_nm, k: ctx.kindOf_(x.report_nm) });
   });
-  Object.keys(add).forEach(cc => {
+  new Set(Object.keys(add).concat(Object.keys(addTr))).forEach(cc => {
     const f = path.join(CO, cc + '.json');
     const co = rj(f, null); if (!co || !co.rows) return;
     const have = new Set(co.rows.map(r => r.n));
-    const fresh = add[cc].filter(r => !have.has(r.n) && (have.add(r.n), true));
-    if (!fresh.length) return;
-    co.rows.push(...fresh); co.full = false;
+    const fresh = (add[cc] || []).filter(r => !have.has(r.n) && (have.add(r.n), true));
+    const haveT = new Set((co.trl || []).map(r => r.n));
+    const freshT = co.trl ? (addTr[cc] || []).filter(r => !haveT.has(r.n) && (haveT.add(r.n), true)) : [];
+    if (!fresh.length && !freshT.length) return;
+    co.rows.push(...fresh); if (freshT.length) co.trl.push(...freshT); co.full = false;
     wj(f, co);
     meta.dirty[cc] = 1; delete meta.built[cc];
   });
@@ -273,16 +278,39 @@ function buildCompany(ctx, meta, x, today, ok) {
   }
   const needD = d => !d || (d.err && d.err < 3);
   const since = ctx.ymdShift_(today, -DAYS);
-  const need = co.rows.filter(r => r.k !== 'plan' && r.d >= since && needD(co.docs[r.n]));
+  // 자사주 취득결정·신탁계약 목록(3년)
+  if (!co.trl) {
+    try {
+      const l = [];
+      for (let page = 1; page < 10; page++) {
+        const j = ctx.dartJson_('list.json', { corp_code: cc, bgn_de: since, end_de: today, pblntf_ty: 'B', page_no: page, page_count: 100 });
+        if (j.status === '013') break;
+        (j.list || []).forEach(t => { if (isTr(t.report_nm)) l.push({ n: t.rcept_no, d: t.rcept_dt, nm: t.report_nm.replace(/\s+/g, ' ') }); });
+        if (page >= Number(j.total_page || 1)) break;
+      }
+      co.trl = l; co.trd = {}; meta.trDone = meta.trDone || {}; meta.trDone[cc] = 1;
+    } catch (e) {
+      if (/한도|020/.test(e.message)) meta.quotaHit = today;
+      log('자사주 목록 오류', name, e.message); return out;
+    }
+  }
+  co.trd = co.trd || {};
+  const planFrom = ctx.ymdShift_(today, -120);
+  const need = co.rows.filter(r => (r.k !== 'plan' ? r.d >= since : r.d >= planFrom) && needD(co.docs[r.n]));
   // 오늘 목록 쪽에서 이미 읽은 원문은 다시 받지 않습니다(매도 줄까지 담긴 해석일 때만).
   const ds = ctx.store_('docs');
   const rest = [];
   need.forEach(r => {
     const e = ds.get('d:' + r.n);
-    if (e && !e.err && Array.isArray(e.l) && (e.s === 1 || e.n === e.l.length)) co.docs[r.n] = compact(e);
+    if (e && !e.err && (e.t === 'plan' || (Array.isArray(e.l) && (e.s === 1 || e.n === e.l.length)))) co.docs[r.n] = compact(e);
     else rest.push(r);
   });
   try {
+    const trNeed = co.trl.filter(t => needD(co.trd[t.n])).map(t => t.n);
+    for (let i = 0; i < trNeed.length && ok(); i += 10) {
+      const chunk = trNeed.slice(i, i + 10), texts = ctx.fetchDocs_(chunk);
+      chunk.forEach(n => { const t = texts[n]; co.trd[n] = t == null ? { err: ((co.trd[n] && co.trd[n].err) || 0) + 1 } : { amt: ctx.parseTr_(ctx.tables_(t)) }; });
+    }
     for (let i = 0; i < rest.length; i += 10) {
       if (!ok()) break;
       const chunk = rest.slice(i, i + 10);
@@ -298,13 +326,16 @@ function buildCompany(ctx, meta, x, today, ok) {
     if (/한도/.test(e.message)) meta.quotaHit = today;
     log('원문 오류', name, e.message);
   }
-  co.full = co.rows.filter(r => r.k !== 'plan' && r.d >= since).every(r => !needD(co.docs[r.n]));
+  co.full = co.rows.filter(r => r.k !== 'plan' && r.d >= since).every(r => !needD(co.docs[r.n])) && co.trl.every(t => !needD(co.trd[t.n]));
   wj(f, co);
   out.touched = true; out.full = co.full;
   return out;
 }
 
+const isTr = nm => { const s = String(nm || '').replace(/\s+/g, ''); return s.indexOf('자기주식취득결정') >= 0 || s.indexOf('자기주식취득신탁계약체결결정') >= 0; };
+
 function compact(d) {
+  if (d.t === 'plan') return { pl: { c: d.c, typ: d.typ || '', q: d.q || null, per: d.per || '', who: (d.who || []).slice(0, 4), amt: d.amt || null } };
   const o = { l: (d.l || []).map(l => ({ c: l.c, d: l.d, w: l.w, q: l.q, p: l.p })) };
   if (d.fund && d.fund.loan) o.f = d.fund;
   return o;
@@ -334,7 +365,20 @@ export function buildOut(ctx, x, today) {
     }
   });
   ev.list.forEach(e => { delete e.ns; });
+  // 자사주 취득결정·신탁계약 (노란색)
+  const trs = ((co && co.trl) || []).filter(t => t.d >= since).map(t => ({ d: t.d, c: 'T', w: t.nm.indexOf('신탁') >= 0 ? '자사주 신탁계약' : '자사주 취득결정', amt: (co.trd && co.trd[t.n] && co.trd[t.n].amt) || null, n: t.n, src: '주요사항보고' }));
+  // 아직 끝나지 않은 거래계획
+  const plans = [];
+  (co && co.rows || []).forEach(r => {
+    const d = r.k === 'plan' && co.docs[r.n] && co.docs[r.n].pl; if (!d) return;
+    const m = String(d.per || '').match(/(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})\D*$/);
+    const end = m ? m[1] + m[2].padStart(2, '0') + m[3].padStart(2, '0') : '';
+    if (end && end < today) return;
+    if (!end && r.d < ctx.ymdShift_(today, -60)) return;
+    plans.push({ d: r.d, c: d.c, typ: d.typ, q: d.q, per: d.per, who: d.who && d.who.length ? d.who : [r.f], n: r.n, amt: d.amt || (d.q && last ? d.q * last : null), est: !d.amt });
+  });
   const months = {}, ml = [];
+  trs.forEach(e => { const k = e.d.slice(0, 6); const o = months[k] || (months[k] = { buy: 0, sell: 0, gift: 0 }); o.tr = (o.tr || 0) + (e.amt || 0); o.trn = (o.trn || 0) + 1; });
   ev.list.forEach(e => {
     const k = (e.d || '').slice(0, 6); if (!k) return;
     const o = months[k] || (months[k] = { buy: 0, sell: 0, gift: 0 });
@@ -346,7 +390,9 @@ export function buildOut(ctx, x, today) {
     ml.push(Object.assign({ m: k, buy: 0, sell: 0, gift: 0 }, months[k] || {}));
   }
   return {
-    corp: name, code: sc, cc, mkt, since, ymd: today, events: ev.list, months: ml, prices: px,
+    corp: name, code: sc, cc, mkt, since, ymd: today, months: ml, prices: px,
+    events: ev.list.concat(trs).sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0)), plans,
+    tr: trs.reduce((a, e) => a + (e.amt || 0), 0), trN: trs.length,
     buy: ev.buy, sell: ev.sell, gift: ev.gift, loan, done: ev.done, all: ev.all,
     ready: !!(co && co.full), at: G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm')
   };

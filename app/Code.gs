@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-24 v14';
+var APP_VERSION = '12-24 v15';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -149,7 +149,7 @@ function runRefresh_(ymd, budget) {
     var mk = corp.get('m:' + corps[cc] + ':' + ymd);
     // 시총은 그날 처음 읽고, 오늘 날짜면 1시간마다 다시 읽습니다.
     if (!mk || (ymd === ymd_(new Date()) && !(Date.now() - (mk.t || 0) < 3600000))) jobs.push({ k: 'm:' + corps[cc] + ':' + ymd, f: 'market', sc: corps[cc] });
-    if (!corp.get('t:' + cc + ':' + ymd)) jobs.push({ k: 't:' + cc + ':' + ymd, f: 'treasury', cc: cc });
+    if (!corp.get('t2:' + cc + ':' + ymd)) jobs.push({ k: 't2:' + cc + ':' + ymd, f: 'treasury', cc: cc });
     var el = corp.get('e:' + cc + ':' + ymd);
     if (!el) jobs.push({ k: 'e:' + cc + ':' + ymd, f: 'elestock', cc: cc });
     if (!corp.get('px2:' + corps[cc] + ':' + ymd)) jobs.push({ k: 'px2:' + corps[cc] + ':' + ymd, f: 'price', sc: corps[cc] });
@@ -193,10 +193,17 @@ function runRefresh_(ymd, budget) {
   var needIns = [], seen = {};
   codes.forEach(function (cc) {
     (yearRows_(cc, ymd, since2, corp, targets) || []).forEach(function (r) {
-      if (r.k !== 'plan' && !seen[r.n] && needDoc_(docs.get('d:' + r.n))) { seen[r.n] = 1; needIns.push({ n: r.n, nm: r.nm }); }
+      var want = r.k !== 'plan' || r.d >= ymdShift_(ymd, -120); // 거래계획은 최근 4달 것만(아직 진행 중일 수 있는 것)
+      if (want && !seen[r.n] && needDoc_(docs.get('d:' + r.n))) { seen[r.n] = 1; needIns.push({ n: r.n, nm: r.nm }); }
     });
   });
   var pendingIns = readDocs_(needIns, docs, function () { return left() > 10000; });
+  // 자사주 취득결정·신탁계약: 금액을 원문에서 읽습니다(상세 일정의 노란 막대).
+  var needTr = [];
+  codes.forEach(function (cc) {
+    (corp.get('t2:' + cc + ':' + ymd) || []).forEach(function (r) { var d = docs.get('d:' + r.n); if (!d || (d.err && d.err < 3)) needTr.push(r.n); });
+  });
+  pendingIns += readTrDocs_(needTr, docs, function () { return left() > 8000; });
 
   // 6) 결과 만들기
   var items = hits.map(function (h) { return buildItem_(h.x, h.d, ymd, since, corp, docs, targets); });
@@ -252,6 +259,40 @@ function readDocs_(list, docs, ok) {
   return pending;
 }
 
+/** 자사주 취득결정·신탁계약 원문 → { t: 'tr', amt } */
+function readTrDocs_(list, docs, ok) {
+  var pending = 0;
+  for (var i = 0; i < list.length; i += CFG.BATCH) {
+    if (!ok()) { pending = list.length - i; break; }
+    var chunk = list.slice(i, i + CFG.BATCH);
+    var texts = fetchDocs_(chunk);
+    chunk.forEach(function (n) {
+      var txt = texts[n], old = docs.get('d:' + n);
+      docs.set('d:' + n, txt == null ? { t: 'tr', err: (old && old.err ? old.err : 0) + 1 } : { t: 'tr', amt: parseTr_(tables_(txt)), v: 1 });
+    });
+  }
+  docs.flush();
+  return pending;
+}
+
+/** 취득예정금액(취득결정) 또는 계약금액(신탁계약) */
+function parseTr_(tables) {
+  var best = null;
+  tables.forEach(function (rows) {
+    rows.forEach(function (cells, i) {
+      if (best) return;
+      var li = -1;
+      for (var k = 0; k < cells.length; k++) if (/(취득\s*예정\s*금액|계약\s*금액)/.test(cells[k].replace(/\s+/g, ''))) { li = k; break; }
+      if (li < 0) return;
+      var pick = function (cs, from) { var m = 0; for (var j = from; j < cs.length; j++) { var v = num_(cs[j]); if (v && v > m) m = v; } return m; };
+      var v = pick(cells, li + 1);
+      if (!v && rows[i + 1]) v = pick(rows[i + 1], 0);
+      if (v >= 1e6) best = v;
+    });
+  });
+  return best;
+}
+
 /** 회사의 1년 공시 목록 (+ 아직 목록에 안 들어온 그날 공시) */
 function yearRows_(cc, ymd, since, corp, targets) {
   var y = corp.get('yl:' + cc);
@@ -289,7 +330,7 @@ function runJobs_(jobs, ymd, corp) {
   jobs.forEach(function (jb) {
     if (jb.f === 'company') reqs.push(dartReq_('company.json', { corp_code: jb.cc }));
     if (jb.f === 'elestock') reqs.push(dartReq_('elestock.json', { corp_code: jb.cc }));
-    if (jb.f === 'treasury') reqs.push(dartReq_('list.json', { corp_code: jb.cc, bgn_de: since, end_de: ymd, pblntf_ty: 'B', page_count: 100 }));
+    if (jb.f === 'treasury') reqs.push(dartReq_('list.json', { corp_code: jb.cc, bgn_de: since2, end_de: ymd, pblntf_ty: 'B', page_count: 100 }));
     if (jb.f === 'price') reqs.push(priceReq_(jb.sc, since2, ymd));
     if (jb.f === 'market') reqs.push({ url: 'https://finance.naver.com/item/main.naver?code=' + jb.sc, muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
   });
@@ -344,7 +385,8 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
   var cc = x.corp_code;
   var c = corp.get('c:' + cc) || {};
   var m = corp.get('m:' + x.stock_code + ':' + ymd) || {};
-  var t = corp.get('t:' + cc + ':' + ymd);
+  var t2 = corp.get('t2:' + cc + ':' + ymd);
+  var t = t2 == null ? null : t2.filter(function (r) { return String(r.d || '').replace(/[^\d]/g, '') >= since; });
   var e0 = corp.get('e:' + cc + ':' + ymd);
   // 현재가: 네이버 화면 → 1년 일별 종가의 마지막 값 → 시가총액 ÷ 발행주식 총수
   var pxs = corp.get('px2:' + x.stock_code + ':' + ymd);
@@ -518,6 +560,25 @@ function buildSchedule_(cc, sc, ymd, corp, docs, targets, allowFetch) {
     var key = dd.getUTCFullYear() + pad2_(dd.getUTCMonth() + 1);
     ml.push(months[key] || { m: key, buy: 0, gift: 0 });
   }
+  // 자사주 취득결정·신탁계약 (노란색)
+  var trs = (corp.get('t2:' + cc + ':' + ymd) || []).map(function (r) {
+    var d = docs.get('d:' + r.n) || {};
+    return { d: String(r.d || '').replace(/[^\d]/g, ''), c: 'T', w: r.nm.indexOf('신탁') >= 0 ? '자사주 신탁계약' : '자사주 취득결정', amt: d.amt || null, n: r.n, src: '주요사항보고' };
+  }).filter(function (e) { return e.d >= since; });
+  var trM = {}, trC = {};
+  trs.forEach(function (e) { var k = e.d.slice(0, 6); trM[k] = (trM[k] || 0) + (e.amt || 0); trC[k] = (trC[k] || 0) + 1; });
+  ml = ml.map(function (o) { o = { m: o.m, buy: o.buy, gift: o.gift }; if (trC[o.m]) { o.tr = trM[o.m]; o.trn = trC[o.m]; } return o; });
+  // 아직 끝나지 않은 거래계획
+  var plans = [];
+  rows.forEach(function (r) {
+    if (r.k !== 'plan') return;
+    var d = docs.get('d:' + r.n);
+    if (!d || d.err) return;
+    var ends = String(d.per || '').match(/(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})\D*$/);
+    var end = ends ? ends[1] + pad2_(ends[2]) + pad2_(ends[3]) : '';
+    if (end && end < ymd) return;
+    plans.push({ d: r.d, c: d.c, typ: d.typ || '', q: d.q || null, per: d.per || '', who: (d.who && d.who.length ? d.who : [r.f]).slice(0, 4), n: r.n, amt: d.amt || (d.q && m.price ? d.q * m.price : null), est: !d.amt });
+  });
   var px = sc ? corp.get('px2:' + sc + ':' + ymd) : null;
   if (!px && sc && allowFetch) {
     try {
@@ -526,7 +587,9 @@ function buildSchedule_(cc, sc, ymd, corp, docs, targets, allowFetch) {
       if (px.length) { corp.set('px2:' + sc + ':' + ymd, px); corp.flush(); }
     } catch (e) { px = []; }
   }
-  return { corp: info.n || '', since: since, ymd: ymd, events: ev.list, months: ml, prices: px || [], buy: ev.buy, gift: ev.gift, done: ev.done, all: ev.all, cap: m.cap || null, capAt: m.at || '' };
+  var trAmt = 0; trs.forEach(function (e) { trAmt += e.amt || 0; });
+  var evs = ev.list.concat(trs).sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; });
+  return { corp: info.n || '', since: since, ymd: ymd, events: evs, months: ml, prices: px || [], buy: ev.buy, gift: ev.gift, tr: trAmt, trN: trs.length, plans: plans, done: ev.done, all: ev.all, cap: m.cap || null, capAt: m.at || '' };
 }
 
 function cacheGet_(k) {

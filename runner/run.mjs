@@ -76,7 +76,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     const dow = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'u'));
     const hour = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'H'));
     const day = dow <= 5 && hour >= 7 && hour < 22;
-    const mins = Number(day ? (process.env.SEARCH_MIN_DAY || 8) : (process.env.SEARCH_MIN_NIGHT || 40));
+    const mins = process.env.SEARCH_MIN ? Number(process.env.SEARCH_MIN) : Number(day ? (process.env.SEARCH_MIN_DAY || 8) : (process.env.SEARCH_MIN_NIGHT || 40));
     const deadline = Math.min(Date.now() + mins * 60000, T0 + (JOB_MIN - 4) * 60000);
     if (deadline - Date.now() > 90000) searchStep(ctx, deadline);
   } finally {

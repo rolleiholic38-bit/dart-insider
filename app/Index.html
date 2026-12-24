@@ -46,6 +46,9 @@ main{padding:6px 10px 40px;max-width:900px;margin:0 auto}
 .r{text-align:end;border-inline-start:1px solid var(--line);padding-inline-start:10px;display:flex;flex-direction:column;gap:3px}
 .amt{font-size:20px;font-weight:700;line-height:1.15;color:var(--acc)}
 .amt.g{color:var(--gift)}
+.src{align-self:flex-start;text-align:start;font-size:11px;color:var(--mute);margin-bottom:2px}
+.ratio{font-size:16px;color:var(--ink)}
+.ratio b{font-size:20px;font-weight:700;color:var(--acc)}
 .loan{color:var(--loan);font-size:14px;font-weight:700;white-space:nowrap}
 .kv{font-size:12.5px;color:var(--mute);line-height:1.35}
 .kv b{color:var(--ink);font-weight:500}
@@ -229,10 +232,11 @@ function card(it) {
       <div class="acts"><button data-cc="${esc(it.cc)}" data-nm="${esc(it.corp)}">상세 일정</button><a href="${url}" target="_blank" rel="noopener">원문</a><button class="pfb" data-code="${esc(it.code)}" data-nm="${esc(it.corp)}" data-cap="${esc(it.cap || '')}" data-at="${esc(it.capAt || '')}">종목설명</button></div>
     </div>
     <div class="r">
+      ${it.capAt ? `<span class="src">네이버 금융 ${esc(it.capAt)} 기준</span>` : ''}
       <div class="amt ${isGift ? 'g' : ''}">${it.amount ? won(it.amount) : '금액 확인'}${it.fund && it.fund.loan ? ` <span class="loan">(차입금 ${won(it.fund.loan)})</span>` : ''}</div>
       ${it.fund && it.fund.loan ? `<span class="kv" style="color:var(--loan)">취득자금 ${won(it.fund.total || (it.fund.own + it.fund.loan + it.fund.other))} 중 차입 ${it.fund.total ? Math.round(it.fund.loan / it.fund.total * 100) + '%' : ''}${it.fund.lenders && it.fund.lenders.length ? ' · ' + esc(it.fund.lenders.join(', ')) : ''}</span>` : ''}${it.est && it.amount ? '<span class="kv est">(추정: 현재가 기준)</span>' : ''}
-      <span class="kv">당일 시총 <b>${won(it.cap)}</b>${it.capAt ? `<br><span class="sub" style="font-size:11px">네이버 금융 ${esc(it.capAt)} 기준</span>` : ''}</span>
-      <span class="kv">시총 대비 <b>${pct(it.ratio)}</b></span>
+      <span class="kv">당일 시총 <b>${won(it.cap)}</b></span>
+      <span class="ratio">시총 대비 <b>${pct(it.ratio)}</b></span>
       <span class="kv"><b>${esc(it.sector || '-')}</b></span>
       ${tr}
       <span class="kv">1년 내부자 매수+증여 ${insTxt}</span>

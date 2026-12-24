@@ -8,6 +8,11 @@ on:
     # 밤·주말에는 1시간마다 종목검색 자료를 길게 모읍니다
     - cron: '40 * * * *'
   workflow_dispatch:
+    inputs:
+      search_min:
+        description: '종목검색 자료 모으기에 쓸 시간(분). 비우면 자동'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -41,6 +46,7 @@ jobs:
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           BUDGET_MIN: 25
+          SEARCH_MIN: ${{ github.event.inputs.search_min }}
       - name: 자료 저장
         if: always()
         uses: actions/cache/save@v4

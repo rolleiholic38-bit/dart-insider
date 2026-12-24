@@ -102,18 +102,21 @@ function buildIndex(ctx, meta, today) {
   let list;
   if (nav.length > 500) {
     list = nav.filter(x => meta.corp[x.sc]).map(x => [x.sc, meta.corp[x.sc][0], x.name, x.mkt]);
-  } else if (meta.list && meta.list.length) {
+    meta.listOk = true;
+  } else if (meta.list && meta.list.length && meta.listOk) {
     return; // 어제 목록을 그대로 씁니다
   } else {
     list = Object.keys(meta.corp).map(sc => [sc, meta.corp[sc][0], meta.corp[sc][1], '']);
   }
-  meta.list = list; meta.listAt = today;
+  meta.list = list; meta.listAt = nav.length > 500 ? today : null; // 네이버 순위를 못 받았으면 다음 실행 때 다시 시도
   log('검색 종목', list.length);
 }
 
 function naverList() {
   const url = (s, p) => ({ url: `https://finance.naver.com/sise/sise_market_sum.naver?sosok=${s}&page=${p}`, headers: UA });
-  const first = G.UrlFetchApp.fetchAll([url(0, 1), url(1, 1)]).map(r => r.getContentText('EUC-KR'));
+  const fr = G.UrlFetchApp.fetchAll([url(0, 1), url(1, 1)]);
+  const first = fr.map(r => r.getContentText('EUC-KR'));
+  log('네이버 순위 첫 쪽', fr.map(r => r.getResponseCode()).join(','), first.map(h => h.length).join(','), (first[0].match(/tltle/g) || []).length + '개');
   const lastOf = h => { const m = h.match(/pgRR[\s\S]*?page=(\d+)/); return m ? Number(m[1]) : 1; };
   const out = [];
   [0, 1].forEach(s => {
@@ -130,6 +133,8 @@ function naverList() {
       }
     });
   });
+  log('네이버 순위', out.length, '종목');
+  if (out.length < 500) log('첫 쪽 일부', first[0].replace(/\s+/g, ' ').slice(first[0].indexOf('<table'), first[0].indexOf('<table') + 600));
   const seen = {};
   return out.filter(x => !seen[x.sc] && (seen[x.sc] = 1)).sort((a, b) => b.cap - a.cap);
 }
@@ -182,23 +187,46 @@ function updatePrices(ctx, meta, today, hour, ok, changed) {
   const since = ctx.ymdShift_(today, -DAYS);
   const need = meta.list.filter(x => !(meta.px[x[0]] >= stamp));
   let n = 0;
+  const codes = {}, fb = { try: 0, ok: 0 };
   for (let i = 0; i < need.length && ok(); i += 20) {
     const chunk = need.slice(i, i + 20);
     const olds = chunk.map(x => rj(path.join(PX, x[0] + '.json'), []));
     const reqs = chunk.map((x, k) => ctx.priceReq_(x[0], olds[k].length ? olds[k][olds[k].length - 1][0] : since, today));
     let rs;
     try { rs = G.UrlFetchApp.fetchAll(reqs); } catch (e) { log('주가 오류', e.message); break; }
+    const fbReq = [];
+    const adds = rs.map((r, k) => {
+      const code = r.getResponseCode();
+      codes[code] = (codes[code] || 0) + 1;
+      const old = olds[k], from = old.length ? old[old.length - 1][0] : since;
+      const add = code === 200 ? ctx.parsePrice_(r.getContentText('UTF-8'), from, today) : [];
+      if (!add.length) fbReq.push(k);
+      return add;
+    });
+    // 예비 경로: fchart (최근 800거래일)
+    if (fbReq.length) {
+      fb.try += fbReq.length;
+      try {
+        G.UrlFetchApp.fetchAll(fbReq.map(k => ({ url: 'https://fchart.stock.naver.com/sise.nhn?symbol=' + chunk[k][0] + '&timeframe=day&count=800&requestType=0', headers: UA }))).forEach((r, j) => {
+          const k = fbReq[j], old = olds[k], from = old.length ? old[old.length - 1][0] : since;
+          const txt = r.getContentText('EUC-KR'), re = /data="(\d{8})\|[^|]*\|[^|]*\|[^|]*\|([\d.]+)\|/g; let m;
+          while ((m = re.exec(txt))) if (m[1] >= from && m[1] <= today) adds[k].push([m[1], Number(m[2])]);
+          if (adds[k].length) fb.ok++;
+        });
+      } catch (e) { log('주가 예비 경로 오류', e.message); }
+    }
     rs.forEach((r, k) => {
       const sc = chunk[k][0];
-      if (r.getResponseCode() !== 200) return;
       const old = olds[k], from = old.length ? old[old.length - 1][0] : since;
-      const add = ctx.parsePrice_(r.getContentText('UTF-8'), from, today);
+      const add = adds[k];
+      if (!add.length && !old.length) return;
       if (!add.length && old.length) { meta.px[sc] = stamp; return; }
       const px = old.filter(p => p[0] < from && p[0] >= since).concat(add);
       if (px.length) wj(path.join(PX, sc + '.json'), px);
       meta.px[sc] = stamp; changed.add(sc); n++;
     });
   }
+  log('주가 응답', JSON.stringify(codes), '예비 경로', fb.ok + '/' + fb.try, '남은 종목', need.length - n);
   return n;
 }
 

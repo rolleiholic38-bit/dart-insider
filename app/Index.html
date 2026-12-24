@@ -189,6 +189,21 @@ const toIn = y => y.slice(0, 4) + '-' + y.slice(4, 6) + '-' + y.slice(6, 8);
 const fromIn = v => v.replace(/-/g, '');
 const localYmd = (d = new Date()) => d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
 
+// 같은 변동사유의 줄을 하나로: "장내매수 8,000주 · 11/01~11/20 · 평균 @12,000"
+function sumLines(lines) {
+  const by = new Map();
+  lines.forEach(l => {
+    const r = String(l.r || '').replace(/\((\+|-)\)$/, '');
+    const o = by.get(r) || { r, q: 0, pq: 0, pv: 0, a: '', b: '' };
+    const q = Math.abs(l.q || 0);
+    o.q += q;
+    if (l.p) { o.pq += q; o.pv += q * l.p; }
+    if (l.d) { if (!o.a || l.d < o.a) o.a = l.d; if (!o.b || l.d > o.b) o.b = l.d; }
+    by.set(r, o);
+  });
+  return [...by.values()].map(o => `${esc(o.r)} ${sh(o.q)}${o.a ? ' · ' + d8(o.a) + (o.b !== o.a ? '~' + d8(o.b) : '') : ''}${o.pq ? ' · ' + (o.pq < o.q || lines.length > 1 ? '평균 ' : '') + '@' + Math.round(o.pv / o.pq).toLocaleString('ko-KR') : ''}`);
+}
+
 function card(it) {
   const isGift = it.gift > it.buy;
   const tags = [];
@@ -207,16 +222,15 @@ function card(it) {
       const u = 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=' + encodeURIComponent(g.rcept);
       let what = '';
       if (g.kind === 'plan' && g.plan) what = `${esc(g.plan.typ || (g.plan.c === 'G' ? '증여' : '매수') + ' 계획')}${g.plan.q ? ' ' + sh(g.plan.q) : ''}`;
-      else if (g.lines.length) {
-        const l = g.lines[0], q = g.lines.reduce((a, x) => a + Math.abs(x.q), 0);
-        what = `${esc(l.r.replace(/\((\+|-)\)$/, ''))} ${sh(q)}${l.p ? ' @' + Math.round(l.p).toLocaleString('ko-KR') : ''}`;
-      }
+      else if (g.lines.length) what = sumLines(g.lines).join(' / ');
       return `<div class="ln"><a href="${u}" target="_blank" rel="noopener"><b>${esc(g.flr)}</b></a>${role ? ` <span class="sub">${esc(role)}</span>` : ''}<br>${what}${g.amount ? ` · <b>${won(g.amount)}</b>` : ''}${g.fund && g.fund.loan ? ` <span class="loan">(차입금 ${won(g.fund.loan)})</span>` : ''}${g.err ? ' <span class="est">원문 확인 필요</span>' : ''}</div>`;
     }).join('');
   } else if (it.kind !== 'plan') {
-    lines = it.lines.slice(0, 4).map(l =>
-      `<div class="ln">${l.w ? esc(l.w) + ' · ' : ''}${esc(l.r.replace(/\((\+|-)\)$/, ''))} ${sh(l.q)}${l.d ? ' · ' + d8(l.d) : ''}${l.p ? ' · @' + Math.round(l.p).toLocaleString('ko-KR') : ''}</div>`).join('');
-    if (it.lines.length > 4) lines += `<div class="ln sub">외 ${it.lines.length - 4}건</div>`;
+    const ws = [...new Set(it.lines.map(l => l.w).filter(Boolean))];
+    lines = (ws.length > 1 ? ws : [null]).map(w => {
+      const ls = w ? it.lines.filter(l => l.w === w) : it.lines;
+      return sumLines(ls).map(t => `<div class="ln">${w ? esc(w) + ' · ' : ''}${t}</div>`).join('');
+    }).join('');
   } else if (it.plan) {
     const p = it.plan;
     lines = `<div class="ln">${esc(p.typ || (p.c === 'G' ? '증여' : '매수') + ' 계획')}${p.q ? ' ' + sh(p.q) : ''}${p.p ? ' · @' + Math.round(p.p).toLocaleString('ko-KR') : ''}</div>` +

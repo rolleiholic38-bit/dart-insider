@@ -100,7 +100,7 @@ function buildIndex(ctx, meta, today) {
     } catch (e) { log('DART 고유번호표를 받지 못했어요', e.message); }
   }
   if (!meta.corp) return;
-  if (meta.listAt === today && meta.list && meta.list.length) return;
+  if (meta.listAt === today && meta.listOk && meta.list && meta.list.length) return;
   let nav = [];
   try { nav = naverList(); } catch (e) { log('네이버 시가총액 순위를 받지 못했어요', e.message); }
   let list;

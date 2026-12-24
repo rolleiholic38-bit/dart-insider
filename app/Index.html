@@ -89,6 +89,11 @@ table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:start;padding:7px 4px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--mute);font-weight:500}
 td.n{text-align:end;white-space:nowrap}
+#schB table{table-layout:fixed}
+#schB th:nth-child(1),#schB td:nth-child(1){width:4.9em}
+#schB th:nth-child(2),#schB td:nth-child(2){width:30%}
+#schB th:last-child,#schB td.n{width:5.6em}
+#schB td{overflow-wrap:anywhere;word-break:break-word}
 td a{color:inherit}
 .demo{background:var(--warn);color:#000;font-size:13px;padding:6px 14px}
 @media (prefers-reduced-motion:no-preference){.spin{animation:sp 1s linear infinite;display:inline-block}@keyframes sp{to{transform:rotate(360deg)}}}

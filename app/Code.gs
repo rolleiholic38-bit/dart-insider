@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-24 v12';
+var APP_VERSION = '12-24 v13';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -425,8 +425,8 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
  * (사람·날짜·수량이 같은 거래는 공시마다 센 개수 중 가장 큰 수만큼만 인정).
  * 증여는 주는 쪽과 받는 쪽이 둘 다 보고하므로 날짜·수량이 같은 증여는 한 건으로 봅니다.
  */
-function events_(rows, docs, price) {
-  var done = 0, buys = {}, gifts = {};
+function events_(rows, docs, price, withSell) {
+  var done = 0, buys = {}, gifts = {}, sells = {};
   rows.forEach(function (r) {
     if (r.k === 'plan') return;
     var d = docs.get('d:' + r.n);
@@ -434,16 +434,19 @@ function events_(rows, docs, price) {
     done++;
     var cnt = {};
     (d.l || []).forEach(function (l) {
+      if (l.c === 'S' && !withSell) return;
       var q = Math.abs(l.q);
-      var isGift = l.c !== 'B';
+      var isGift = l.c === 'GI' || l.c === 'GO';
       var key = isGift ? l.d + '|' + q : personKey_(l.w || r.f) + '|' + l.d + '|' + q;
-      var slot = isGift ? (gifts[key] = gifts[key] || { e: null, ci: 0, co: 0, give: '', take: '' }) : (buys[key] = buys[key] || { e: null, c: 0 });
-      var ck = (isGift ? l.c : 'B') + '#' + key;
+      var pool = l.c === 'S' ? sells : buys;
+      var slot = isGift ? (gifts[key] = gifts[key] || { e: null, ci: 0, co: 0, give: '', take: '' }) : (pool[key] = pool[key] || { e: null, c: 0 });
+      var ck = (isGift ? l.c : l.c === 'S' ? 'S' : 'B') + '#' + key;
       cnt[ck] = (cnt[ck] || 0) + 1;
       if (isGift) {
         if (l.c === 'GI') { slot.ci = Math.max(slot.ci, cnt[ck]); if (!slot.take) slot.take = l.w || r.f; }
         else { slot.co = Math.max(slot.co, cnt[ck]); if (!slot.give) slot.give = l.w || r.f; }
       } else slot.c = Math.max(slot.c, cnt[ck]);
+      if (withSell) { slot.ns = slot.ns || []; if (slot.ns.indexOf(r.n) < 0) slot.ns.push(r.n); }
       if (!slot.e) slot.e = { d: l.d || r.d, w: l.w || r.f, q: q, p: l.p || null, src: KIND_LABEL[r.k] || '', n: r.n };
       else {
         if (!slot.e.p && l.p) slot.e.p = l.p;
@@ -451,13 +454,17 @@ function events_(rows, docs, price) {
       }
     });
   });
-  var list = [], buy = 0, gift = 0, est = false;
-  Object.keys(buys).forEach(function (k) {
-    var b = buys[k], e = b.e, p = e.p || price;
-    if (!e.p) est = true;
-    var amt = p ? b.c * e.q * p : null;
-    buy += amt || 0;
-    list.push({ d: e.d, w: e.w, c: 'B', q: b.c * e.q, p: e.p, amt: amt, est: !e.p, src: e.src, n: e.n });
+  var list = [], buy = 0, gift = 0, sell = 0, est = false;
+  [[buys, 'B'], [sells, 'S']].forEach(function (pc) {
+    Object.keys(pc[0]).forEach(function (k) {
+      var b = pc[0][k], e = b.e, p = e.p || price;
+      if (!e.p) est = true;
+      var amt = p ? b.c * e.q * p : null;
+      if (pc[1] === 'B') buy += amt || 0; else sell += amt || 0;
+      var row = { d: e.d, w: e.w, c: pc[1], q: b.c * e.q, p: e.p, amt: amt, est: !e.p, src: e.src, n: e.n };
+      if (b.ns) row.ns = b.ns;
+      list.push(row);
+    });
   });
   Object.keys(gifts).forEach(function (k) {
     var g = gifts[k], e = g.e, n = Math.max(g.ci, g.co), p = e.p || price;
@@ -468,7 +475,7 @@ function events_(rows, docs, price) {
     list.push({ d: e.d, w: w, c: 'G', q: n * e.q, p: e.p, amt: amt, est: !e.p, src: e.src, n: e.n });
   });
   list.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; });
-  return { list: list, buy: buy, gift: gift, est: est, done: done, all: rows.filter(function (r) { return r.k !== 'plan'; }).length };
+  return { list: list, buy: buy, gift: gift, sell: sell, est: est, done: done, all: rows.filter(function (r) { return r.k !== 'plan'; }).length };
 }
 
 function personKey_(s) {
@@ -706,11 +713,12 @@ function parseOwn_(tables, kind) {
       var cls = null;
       if (/(매수|매입)/.test(reason) && s > 0) cls = 'B';
       else if (/(증여|수증)/.test(reason)) cls = s > 0 ? 'GI' : 'GO';
+      else if (/(매도|처분)/.test(reason) && !/(소각|반환|상환|담보|대여|합병|분할|교환|전환)/.test(reason) && s < 0) cls = 'S';
       if (!cls) return;
       lines.push({ c: cls, r: reason, d: date || '', w: who.replace(/\s+/g, ' ').slice(0, 30), k: kindTxt.slice(0, 20), b: tri.b, q: tri.q, a: tri.a, p: tri.p });
     });
   });
-  var out = { t: kind, n: n, l: lines };
+  var out = { t: kind, n: n, l: lines, s: 1 }; // s: 매도 줄도 담은 해석
   var fund = fundTable_(tables);
   if (fund) out.fund = fund;
   return out;

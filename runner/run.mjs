@@ -4,11 +4,14 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as G from './shim.mjs';
+import { searchStep, exportSearch } from './search.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 const SITE = process.env.SITE_DIR || path.join(ROOT, 'site');
 const BUDGET_MIN = Number(process.env.BUDGET_MIN || 25);
+const JOB_MIN = Number(process.env.JOB_MIN || 52); // 이 실행 전체에 쓰는 시간(워크플로 제한 60분 안)
+const T0 = Date.now();
 
 export function loadApp() {
   const ctx = vm.createContext({
@@ -60,6 +63,7 @@ export function exportSite(ctx) {
     .replace('<head>', '<head>\n<script>window.STATIC_SITE = true;</script>');
   writeFileSync(path.join(SITE, 'index.html'), html);
   writeFileSync(path.join(SITE, '.nojekyll'), '');
+  try { console.log('종목검색 파일', exportSearch(SITE)); } catch (e) { console.log('종목검색 내보내기 오류', e.message); }
   return dates;
 }
 
@@ -68,6 +72,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   try {
     const { ymd, out } = runOnce(ctx, process.env.YMD);
     console.log(`done ${ymd}: ${out.items.length} items`);
+    // 종목검색 자료 모으기: 평일 낮(7~22시)에는 짧게, 밤·주말에는 길게
+    const dow = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'u'));
+    const hour = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'H'));
+    const day = dow <= 5 && hour >= 7 && hour < 22;
+    const mins = Number(day ? (process.env.SEARCH_MIN_DAY || 8) : (process.env.SEARCH_MIN_NIGHT || 40));
+    const deadline = Math.min(Date.now() + mins * 60000, T0 + (JOB_MIN - 4) * 60000);
+    if (deadline - Date.now() > 90000) searchStep(ctx, deadline);
   } finally {
     G.persist();
     const dates = exportSite(ctx);

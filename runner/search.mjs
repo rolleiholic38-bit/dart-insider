@@ -1,0 +1,312 @@
+// 종목검색 자료: 상장 종목 전체의 3년 주가와 3년 내부자 매수·매도·증여를 조금씩 모아 둡니다.
+// - 주가는 네이버 금융에서 받고(OpenDART 한도와 무관), 내부자 공시는 OpenDART 하루 한도 안에서
+//   시가총액이 큰 종목부터 차례로 읽습니다. 다 읽은 종목은 그 뒤로 새 공시만 더합니다.
+// - 결과는 store/search/out/종목코드.json 에 두고, 페이지를 만들 때 site/data/s/ 로 복사합니다.
+import { readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import * as G from './shim.mjs';
+
+const DIR = path.join(G.STORE, 'search');
+const CO = path.join(DIR, 'co'), PX = path.join(DIR, 'px'), OUT = path.join(DIR, 'out');
+const DAYS = 1095;          // 3년
+const SV = 1;               // 검색 자료 형식 버전
+const LIMIT = Number(process.env.DART_DAILY_LIMIT || 17000); // OpenDART 하루 요청 중 여기까지만 씁니다(한도 약 2만 건)
+const UA = { 'User-Agent': 'Mozilla/5.0' };
+const rj = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch (e) { return d; } };
+const wj = (f, o) => writeFileSync(f, JSON.stringify(o));
+const log = (...a) => console.log('[검색]', ...a);
+
+export function searchStep(ctx, deadline) {
+  for (const d of [CO, PX, OUT]) mkdirSync(d, { recursive: true });
+  const today = ctx.ymd_(new Date());
+  const hour = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'H'));
+  const left = () => deadline - Date.now();
+  const meta = rj(path.join(DIR, 'meta.json'), {});
+  meta.px = meta.px || {}; meta.built = meta.built || {}; meta.dirty = meta.dirty || {};
+  const changed = new Set();
+  const quotaOk = () => G.dartUsed() < LIMIT && meta.quotaHit !== today;
+  const save = () => wj(path.join(DIR, 'meta.json'), meta);
+  const stat = { px: 0, docs: 0, built: 0 };
+
+  try {
+    // 1) 종목 목록 (DART 고유번호표는 7일마다, 네이버 시가총액 순위는 하루 한 번)
+    buildIndex(ctx, meta, today);
+    save();
+    if (!meta.list || !meta.list.length) { log('종목 목록을 아직 못 만들었어요'); return stat; }
+    const byCc = {};
+    meta.list.forEach(x => { byCc[x[1]] = x; });
+
+    // 2) 이미 다 읽은 종목에 새로 올라온 공시 더하기
+    addNewRows(ctx, meta, today, byCc, quotaOk);
+    save();
+
+    // 3) 주가 (시간의 절반까지만)
+    const pxDeadline = Date.now() + left() * 0.5;
+    stat.px = updatePrices(ctx, meta, today, hour, () => Date.now() < pxDeadline, changed);
+    save();
+
+    // 4) 내부자 공시 원문: 새 공시가 붙은 종목 → 오늘 목록에 나온 종목 → 시가총액 큰 순
+    const order = [];
+    const seen = {};
+    const push = cc => { if (byCc[cc] && !seen[cc]) { seen[cc] = 1; order.push(cc); } };
+    Object.keys(meta.dirty).forEach(push);
+    const r = ctx.store_('result').get('r:' + today);
+    ((r && r.items) || []).forEach(it => push(it.cc));
+    meta.list.forEach(x => { if (!meta.built[x[1]]) push(x[1]); });
+    for (const cc of order) {
+      if (left() < 60000 || !quotaOk()) break;
+      const x = byCc[cc];
+      const res = buildCompany(ctx, meta, x, today, () => left() > 45000 && quotaOk());
+      stat.docs += res.read;
+      if (res.touched) changed.add(x[0]);
+      if (res.full) { meta.built[cc] = 1; delete meta.dirty[cc]; stat.built++; }
+      save();
+    }
+  } catch (e) {
+    log('중단:', e && e.message || e);
+  }
+
+  // 5) 바뀐 종목의 검색 결과 파일 만들기
+  const byCode = {};
+  (meta.list || []).forEach(x => { byCode[x[0]] = x; });
+  for (const sc of changed) {
+    const x = byCode[sc]; if (!x) continue;
+    try { wj(path.join(OUT, sc + '.json'), buildOut(ctx, x, today)); } catch (e) { log('결과 파일 오류', sc, e.message); }
+  }
+  meta.at = G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm');
+  save();
+  log(`주가 ${stat.px}종목 · 원문 ${stat.docs}건 · 완료 ${stat.built}종목 · 누적 완료 ${Object.keys(meta.built).length}/${(meta.list || []).length} · 오늘 OpenDART ${G.dartUsed()}건`);
+  return stat;
+}
+
+/* ---------- 종목 목록 ---------- */
+function buildIndex(ctx, meta, today) {
+  if (!meta.corp || !meta.corpAt || meta.corpAt < ctx.ymdShift_(today, -7)) {
+    try {
+      const r = G.UrlFetchApp.fetch(ctx.dartReq_('corpCode.xml', {}).url);
+      const files = G.Utilities.unzip(r.getBlob());
+      const xml = files[0].getDataAsString('UTF-8');
+      const corp = {};
+      for (const blk of xml.split('<list>')) {
+        const g = t => { const m = blk.match(new RegExp('<' + t + '>\\s*([^<]*?)\\s*</' + t + '>')); return m ? m[1] : ''; };
+        const sc = g('stock_code');
+        if (/^[0-9A-Z]{6}$/.test(sc)) corp[sc] = [g('corp_code'), g('corp_name')];
+      }
+      if (Object.keys(corp).length > 1000) { meta.corp = corp; meta.corpAt = today; log('DART 고유번호표', Object.keys(corp).length, '종목'); }
+    } catch (e) { log('DART 고유번호표를 받지 못했어요', e.message); }
+  }
+  if (!meta.corp) return;
+  if (meta.listAt === today && meta.list && meta.list.length) return;
+  let nav = [];
+  try { nav = naverList(); } catch (e) { log('네이버 시가총액 순위를 받지 못했어요', e.message); }
+  let list;
+  if (nav.length > 500) {
+    list = nav.filter(x => meta.corp[x.sc]).map(x => [x.sc, meta.corp[x.sc][0], x.name, x.mkt]);
+  } else if (meta.list && meta.list.length) {
+    return; // 어제 목록을 그대로 씁니다
+  } else {
+    list = Object.keys(meta.corp).map(sc => [sc, meta.corp[sc][0], meta.corp[sc][1], '']);
+  }
+  meta.list = list; meta.listAt = today;
+  log('검색 종목', list.length);
+}
+
+function naverList() {
+  const url = (s, p) => ({ url: `https://finance.naver.com/sise/sise_market_sum.naver?sosok=${s}&page=${p}`, headers: UA });
+  const first = G.UrlFetchApp.fetchAll([url(0, 1), url(1, 1)]).map(r => r.getContentText('EUC-KR'));
+  const lastOf = h => { const m = h.match(/pgRR[\s\S]*?page=(\d+)/); return m ? Number(m[1]) : 1; };
+  const out = [];
+  [0, 1].forEach(s => {
+    const pages = [first[s]];
+    const reqs = [];
+    for (let p = 2; p <= Math.min(lastOf(first[s]), 80); p++) reqs.push(url(s, p));
+    for (let i = 0; i < reqs.length; i += 20) G.UrlFetchApp.fetchAll(reqs.slice(i, i + 20)).forEach(r => pages.push(r.getContentText('EUC-KR')));
+    pages.forEach(h => {
+      for (const tr of h.split(/<tr\b/i)) {
+        const m = tr.match(/main\.naver\?code=([0-9A-Z]{6})"[^>]*class="tltle"[^>]*>([^<]+)</);
+        if (!m) continue;
+        const nums = [...tr.matchAll(/<td class="number[^"]*"[^>]*>([\s\S]*?)<\/td>/g)].map(x => x[1].replace(/<[^>]+>/g, '').replace(/[^\d.]/g, ''));
+        out.push({ sc: m[1], name: m[2].trim(), mkt: s ? '코스닥' : '코스피', cap: Number(nums[4]) || 0 });
+      }
+    });
+  });
+  const seen = {};
+  return out.filter(x => !seen[x.sc] && (seen[x.sc] = 1)).sort((a, b) => b.cap - a.cap);
+}
+
+/* ---------- 새 공시 더하기 ---------- */
+function addNewRows(ctx, meta, today, byCc, quotaOk) {
+  const targets = [];
+  const corp = ctx.store_('corp');
+  for (let i = 0; i <= 3; i++) {
+    const c = corp.get('L:' + ctx.ymdShift_(today, -i));
+    if (c && c.keep) targets.push(...c.keep);
+  }
+  // 하루 한 번, 지난 날짜의 공시 목록을 통째로 한 번 더 훑어 빠진 것을 채웁니다(자동 갱신 시간 밖에 올라온 공시 등).
+  const yest = ctx.ymdShift_(today, -1);
+  let d = meta.sweep && meta.sweep > ctx.ymdShift_(today, -7) ? meta.sweep : ctx.ymdShift_(today, -7);
+  while (d < yest && quotaOk()) {
+    d = ctx.ymdShift_(d, 1);
+    try {
+      ['D', 'I'].forEach(ty => {
+        for (let page = 1; page < 60; page++) {
+          const j = ctx.dartJson_('list.json', { bgn_de: d, end_de: d, pblntf_ty: ty, page_no: page, page_count: 100 });
+          if (j.status === '013') break;
+          (j.list || []).forEach(x => { if (x.stock_code && ctx.kindOf_(x.report_nm)) targets.push(x); });
+          if (page >= Number(j.total_page || 1)) break;
+        }
+      });
+      meta.sweep = d;
+    } catch (e) { log('지난 공시 목록 오류', d, e.message); break; }
+  }
+  const add = {};
+  targets.forEach(x => {
+    if (!byCc[x.corp_code] || !existsSync(path.join(CO, x.corp_code + '.json'))) return;
+    (add[x.corp_code] = add[x.corp_code] || []).push({ n: x.rcept_no, d: String(x.rcept_dt || today).replace(/-/g, ''), nm: x.report_nm, f: x.flr_nm, k: ctx.kindOf_(x.report_nm) });
+  });
+  Object.keys(add).forEach(cc => {
+    const f = path.join(CO, cc + '.json');
+    const co = rj(f, null); if (!co || !co.rows) return;
+    const have = new Set(co.rows.map(r => r.n));
+    const fresh = add[cc].filter(r => !have.has(r.n) && (have.add(r.n), true));
+    if (!fresh.length) return;
+    co.rows.push(...fresh); co.full = false;
+    wj(f, co);
+    meta.dirty[cc] = 1; delete meta.built[cc];
+  });
+}
+
+/* ---------- 주가 ---------- */
+function updatePrices(ctx, meta, today, hour, ok, changed) {
+  const stamp = hour >= 16 ? today : ctx.ymdShift_(today, -1);
+  const since = ctx.ymdShift_(today, -DAYS);
+  const need = meta.list.filter(x => !(meta.px[x[0]] >= stamp));
+  let n = 0;
+  for (let i = 0; i < need.length && ok(); i += 20) {
+    const chunk = need.slice(i, i + 20);
+    const olds = chunk.map(x => rj(path.join(PX, x[0] + '.json'), []));
+    const reqs = chunk.map((x, k) => ctx.priceReq_(x[0], olds[k].length ? olds[k][olds[k].length - 1][0] : since, today));
+    let rs;
+    try { rs = G.UrlFetchApp.fetchAll(reqs); } catch (e) { log('주가 오류', e.message); break; }
+    rs.forEach((r, k) => {
+      const sc = chunk[k][0];
+      if (r.getResponseCode() !== 200) return;
+      const old = olds[k], from = old.length ? old[old.length - 1][0] : since;
+      const add = ctx.parsePrice_(r.getContentText('UTF-8'), from, today);
+      if (!add.length && old.length) { meta.px[sc] = stamp; return; }
+      const px = old.filter(p => p[0] < from && p[0] >= since).concat(add);
+      if (px.length) wj(path.join(PX, sc + '.json'), px);
+      meta.px[sc] = stamp; changed.add(sc); n++;
+    });
+  }
+  return n;
+}
+
+/* ---------- 회사별 3년 공시 ---------- */
+function buildCompany(ctx, meta, x, today, ok) {
+  const [sc, cc, name] = x;
+  const f = path.join(CO, cc + '.json');
+  let co = rj(f, null);
+  const out = { read: 0, touched: false, full: false };
+  if (!co || co.v !== SV) co = { v: SV, cc, sc, n: name, rows: null, docs: {} };
+  if (!co.rows) {
+    try {
+      co.rows = ctx.yearList_(cc, ctx.ymdShift_(today, -DAYS), today);
+      co.listed = today;
+    } catch (e) {
+      if (/한도|020/.test(e.message)) meta.quotaHit = today;
+      log('공시 목록 오류', name, e.message); return out;
+    }
+  }
+  const needD = d => !d || (d.err && d.err < 3);
+  const since = ctx.ymdShift_(today, -DAYS);
+  const need = co.rows.filter(r => r.k !== 'plan' && r.d >= since && needD(co.docs[r.n]));
+  // 오늘 목록 쪽에서 이미 읽은 원문은 다시 받지 않습니다(매도 줄까지 담긴 해석일 때만).
+  const ds = ctx.store_('docs');
+  const rest = [];
+  need.forEach(r => {
+    const e = ds.get('d:' + r.n);
+    if (e && !e.err && Array.isArray(e.l) && (e.s === 1 || e.n === e.l.length)) co.docs[r.n] = compact(e);
+    else rest.push(r);
+  });
+  try {
+    for (let i = 0; i < rest.length; i += 10) {
+      if (!ok()) break;
+      const chunk = rest.slice(i, i + 10);
+      const texts = ctx.fetchDocs_(chunk.map(r => r.n));
+      chunk.forEach(r => {
+        const t = texts[r.n];
+        if (t == null) { const o = co.docs[r.n]; co.docs[r.n] = { err: (o && o.err || 0) + 1 }; return; }
+        co.docs[r.n] = compact(ctx.parseDoc_(r.nm, t));
+        out.read++;
+      });
+    }
+  } catch (e) {
+    if (/한도/.test(e.message)) meta.quotaHit = today;
+    log('원문 오류', name, e.message);
+  }
+  co.full = co.rows.filter(r => r.k !== 'plan' && r.d >= since).every(r => !needD(co.docs[r.n]));
+  wj(f, co);
+  out.touched = true; out.full = co.full;
+  return out;
+}
+
+function compact(d) {
+  const o = { l: (d.l || []).map(l => ({ c: l.c, d: l.d, w: l.w, q: l.q, p: l.p })) };
+  if (d.fund && d.fund.loan) o.f = d.fund;
+  return o;
+}
+
+/* ---------- 검색 결과 파일 ---------- */
+export function buildOut(ctx, x, today) {
+  const [sc, cc, name, mkt] = x;
+  const since = ctx.ymdShift_(today, -DAYS);
+  const px = rj(path.join(PX, sc + '.json'), []);
+  const co = rj(path.join(CO, cc + '.json'), null);
+  const rows = co && co.rows ? co.rows.filter(r => r.d >= since && r.d <= today) : [];
+  const docs = { get: k => (co && co.docs[k.slice(2)]) || null };
+  const last = px.length ? px[px.length - 1][1] : null;
+  const ev = co && co.rows ? ctx.events_(rows, docs, last, true) : { list: [], buy: 0, sell: 0, gift: 0, done: 0, all: 0 };
+  // 차입금: 취득자금 조성내역이 있는 공시마다, 그 공시에 나온 첫 매수 한 건에 붙입니다.
+  const used = {};
+  let loan = 0;
+  ev.list.slice().sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)).forEach(e => {
+    if (e.c !== 'B') return;
+    for (const n of (e.ns || [e.n])) {
+      const d = co.docs[n];
+      if (d && d.f && d.f.loan && !used[n]) {
+        used[n] = 1; e.loan = d.f.loan; e.fund = d.f.total || null; e.lenders = (d.f.lenders || []).slice(0, 3); loan += d.f.loan;
+        break;
+      }
+    }
+  });
+  ev.list.forEach(e => { delete e.ns; });
+  const months = {}, ml = [];
+  ev.list.forEach(e => {
+    const k = (e.d || '').slice(0, 6); if (!k) return;
+    const o = months[k] || (months[k] = { buy: 0, sell: 0, gift: 0 });
+    o[e.c === 'B' ? 'buy' : e.c === 'S' ? 'sell' : 'gift'] += e.amt || 0;
+  });
+  for (let i = 35; i >= 0; i--) {
+    const dd = new Date(Date.UTC(+today.slice(0, 4), +today.slice(4, 6) - 1 - i, 1));
+    const k = dd.getUTCFullYear() + String(dd.getUTCMonth() + 1).padStart(2, '0');
+    ml.push(Object.assign({ m: k, buy: 0, sell: 0, gift: 0 }, months[k] || {}));
+  }
+  return {
+    corp: name, code: sc, cc, mkt, since, ymd: today, events: ev.list, months: ml, prices: px,
+    buy: ev.buy, sell: ev.sell, gift: ev.gift, loan, done: ev.done, all: ev.all,
+    ready: !!(co && co.full), at: G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm')
+  };
+}
+
+/* ---------- 페이지로 내보내기 ---------- */
+export function exportSearch(site) {
+  const meta = rj(path.join(DIR, 'meta.json'), null);
+  const dst = path.join(site, 'data', 's');
+  mkdirSync(dst, { recursive: true });
+  if (existsSync(OUT)) cpSync(OUT, dst, { recursive: true });
+  const have = new Set(existsSync(OUT) ? readdirSync(OUT).map(f => f.replace('.json', '')) : []);
+  const list = ((meta && meta.list) || []).filter(x => have.has(x[0])).map(x => [x[2], x[0], x[3], meta.built[x[1]] ? 1 : 0]);
+  wj(path.join(dst, 'list.json'), { at: meta && meta.at, total: ((meta && meta.list) || []).length, ready: list.filter(x => x[3]).length, list });
+  return list.length;
+}

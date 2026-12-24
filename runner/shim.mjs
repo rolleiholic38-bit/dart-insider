@@ -44,10 +44,20 @@ function makeResp(r) {
     getBlob: () => makeBlob(buf)
   };
 }
+// OpenDART 하루 요청 수 (한국 날짜 기준). 하루 한도(약 2만 건)를 넘지 않게 종목검색 자료 모으기가 이 수를 봅니다.
+const kstDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date()).replace(/-/g, '');
+const quota = readJson('quota.json', { day: '', n: 0 });
+function countDart(reqs) {
+  const d = kstDay();
+  if (quota.day !== d) { quota.day = d; quota.n = 0; }
+  for (const r of reqs) if (/opendart\.fss\.or\.kr/.test(r.url)) quota.n++;
+}
+export function dartUsed() { const d = kstDay(); return quota.day === d ? quota.n : 0; }
 export const UrlFetchApp = {
-  fetch(url, opts) { return makeResp(fetchImpl([{ url, headers: (opts && opts.headers) || {} }])[0]); },
+  fetch(url, opts) { countDart([{ url }]); return makeResp(fetchImpl([{ url, headers: (opts && opts.headers) || {} }])[0]); },
   fetchAll(reqs) {
     if (!reqs.length) return [];
+    countDart(reqs);
     return fetchImpl(reqs.map(r => ({ url: r.url, headers: r.headers || {} }))).map(makeResp);
   }
 };
@@ -145,5 +155,6 @@ export function persist() {
   writeJson('sheets.json', sheets);
   writeJson('props.json', props);
   writeJson('cache.json', cache);
+  writeJson('quota.json', quota);
 }
 export function sheetKeys(name) { return (sheets[name] || []).map(r => String(r[0])).filter(Boolean); }

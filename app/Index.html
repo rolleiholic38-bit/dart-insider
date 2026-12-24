@@ -16,6 +16,14 @@ h1{font-size:20px;line-height:1.1;margin:0 0 10px;font-weight:700}
 button,select,input{font:inherit;font-size:16px;border-radius:10px;border:1px solid var(--line);min-height:44px;padding:0 12px;background:var(--card);color:var(--ink)}
 header button,header input{background:#18306a;color:#fff;border-color:#2c4a90}
 header input[type=date]{flex:1 1 140px}
+.qw{position:relative;flex:1 1 150px}
+.qw input{width:100%}
+.qs{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);max-height:60vh;overflow:auto;z-index:10}
+.qs button{display:flex;justify-content:space-between;gap:8px;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);text-align:start;min-height:44px}
+.qs button:last-child{border-bottom:0}
+.qs .sub{white-space:nowrap}
+.qs .msg{padding:10px 12px;margin:0}
+.lo{color:var(--loan);font-weight:700}
 button{cursor:pointer}
 button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
 button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
@@ -89,6 +97,7 @@ td a{color:inherit}
     <button id="prev" aria-label="전날">◀</button>
     <input id="day" type="date" aria-label="날짜">
     <button id="next" aria-label="다음날">▶</button>
+    <div class="qw" id="qw" hidden><input id="q" type="search" placeholder="종목검색" autocomplete="off" aria-label="종목검색" enterkeyhint="search"><div id="qs" class="qs" role="listbox" hidden></div></div>
     <button id="go" class="pri">새로고침</button>
     <button id="set" aria-label="설정">설정</button>
   </div>
@@ -368,7 +377,8 @@ function drawPx(s) {
       g += `<path d="${P.map((p, i) => (i ? 'L' : 'M') + X(t(p[0])).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('')}" style="fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round"/>`;
     }
     // 월별 세로 막대 (매수 아래, 증여 위로 쌓기)
-    const mx = Math.max(1, ...ms.map(m => m.buy + m.gift));
+    const tot = m => m.buy + (m.sell || 0) + m.gift;
+    const mx = Math.max(1, ...ms.map(tot));
     const BH = bB - bT;
     g += `<line x1="${L}" x2="${W - R}" y1="${bB}" y2="${bB}" style="stroke:var(--line)"/>`;
     g += `<text x="${L - 6}" y="${bT + 8}" text-anchor="end" style="fill:var(--mute);font-size:11px">${won(mx)}</text>`;
@@ -376,10 +386,12 @@ function drawPx(s) {
       const a = t(m.m + '01');
       const nx = i + 1 < ms.length ? t(ms[i + 1].m + '01') : tb;
       const x0 = X(a), x1 = X(nx), w = Math.max(2, (x1 - x0) * 0.62), cx = (x0 + x1) / 2;
-      const hb = m.buy / mx * BH, hg = m.gift / mx * BH;
-      if (hb > 0) g += `<rect x="${(cx - w / 2).toFixed(1)}" y="${(bB - hb).toFixed(1)}" width="${w.toFixed(1)}" height="${hb.toFixed(1)}" rx="2" style="fill:var(--acc)"><title>${m.m.slice(0, 4)}.${m.m.slice(4)} 매수 ${won(m.buy)}</title></rect>`;
-      if (hg > 0) g += `<rect x="${(cx - w / 2).toFixed(1)}" y="${(bB - hb - hg).toFixed(1)}" width="${w.toFixed(1)}" height="${hg.toFixed(1)}" rx="2" style="fill:var(--gift)"><title>${m.m.slice(0, 4)}.${m.m.slice(4)} 증여 ${won(m.gift)}</title></rect>`;
-      if (m.buy + m.gift > 0 && x1 - x0 > 26) g += `<text x="${cx.toFixed(1)}" y="${(bB - hb - hg - 4).toFixed(1)}" text-anchor="middle" style="fill:var(--ink);font-size:10px">${won(m.buy + m.gift)}</text>`;
+      let top = bB;
+      [['buy', '매수', 'var(--acc)'], ['sell', '매도', '#2f6fde'], ['gift', '증여', 'var(--gift)']].forEach(([k, lb, col]) => {
+        const h = (m[k] || 0) / mx * BH;
+        if (h > 0) { top -= h; g += `<rect x="${(cx - w / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" style="fill:${col}"><title>${m.m.slice(0, 4)}.${m.m.slice(4)} ${lb} ${won(m[k])}</title></rect>`; }
+      });
+      if (tot(m) > 0 && x1 - x0 > 26) g += `<text x="${cx.toFixed(1)}" y="${(top - 4).toFixed(1)}" text-anchor="middle" style="fill:var(--ink);font-size:10px">${won(tot(m))}</text>`;
       // 달 경계선과 이름
       g += `<line x1="${x0.toFixed(1)}" x2="${x0.toFixed(1)}" y1="${pT}" y2="${bB}" style="stroke:var(--line);stroke-dasharray:2 3;opacity:.6"/>`;
       const step = Math.max(1, Math.ceil(ms.length * 34 / (W - L - R)));
@@ -432,6 +444,65 @@ $('list').addEventListener('click', ev => {
   const p = ev.target.closest('button[data-code]'); if (p) openPf(p.dataset.code, p.dataset.nm, p.dataset.cap, p.dataset.at);
 });
 $('schX').onclick = () => $('sch').close();
+
+/* 종목검색 (GitHub 판) */
+let sIdx = null, sLoading = null;
+const loadIdx = () => sLoading || (sLoading = getJson('data/s/list.json').then(j => (sIdx = j)));
+const normQ = v => String(v || '').replace(/\s+/g, '').toLowerCase();
+async function suggest() {
+  const q = normQ($('q').value), box = $('qs');
+  if (!q) { box.hidden = true; return; }
+  box.hidden = false;
+  if (!sIdx) { box.innerHTML = '<div class="msg">종목 목록 불러오는 중…</div>'; await loadIdx(); if (normQ($('q').value) !== q) return; }
+  if (!sIdx || !sIdx.list) { box.innerHTML = '<div class="msg">종목검색 자료를 아직 만드는 중이에요.</div>'; return; }
+  const hit = [];
+  for (const x of sIdx.list) {
+    const n = normQ(x[0]);
+    const r = x[1].startsWith(q) ? 0 : n.startsWith(q) ? 1 : n.includes(q) ? 2 : -1;
+    if (r >= 0) hit.push([r, x]);
+    if (hit.length > 200) break;
+  }
+  hit.sort((a, b) => a[0] - b[0]);
+  box.innerHTML = hit.length ? hit.slice(0, 12).map(([, x]) => `<button role="option" data-sc="${esc(x[1])}" data-nm="${esc(x[0])}"><span>${esc(x[0])} <span class="sub">${esc(x[1])}</span></span><span class="sub">${esc(x[2] || '')}${x[3] ? '' : ' · 모으는 중'}</span></button>`).join('')
+    : '<div class="msg">맞는 종목이 없어요.</div>';
+}
+async function openStock(sc, nm) {
+  const tok = ++dlgTok;
+  $('qs').hidden = true; $('q').blur();
+  $('schT').textContent = nm + ' 3년 주가·내부자 거래';
+  $('schB').innerHTML = '<div class="msg">불러오는 중…</div>';
+  if ($('sch').showModal) $('sch').showModal(); else $('sch').setAttribute('open', '');
+  const s = await getJson('data/s/' + sc + '.json');
+  if (tok !== dlgTok) return;
+  if (!s) { $('schB').innerHTML = '<div class="msg">이 종목 자료를 아직 만들지 못했어요. 조금 뒤 다시 찾아 주세요.</div>'; return; }
+  const KIND = { B: ['매수', 'color:var(--acc)'], S: ['매도', 'color:#2f6fde'], G: ['증여', 'color:var(--gift)'] };
+  const rows = s.events.map(e => `<tr>
+    <td><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(e.n)}" target="_blank" rel="noopener">${esc(e.d.slice(2, 4) + '.' + e.d.slice(4, 6) + '.' + e.d.slice(6, 8))}</a></td>
+    <td>${esc(e.w)}</td>
+    <td><b style="${KIND[e.c][1]}">${KIND[e.c][0]}</b> ${sh(e.q)}${e.p ? '<br><span class="sub">@' + Math.round(e.p).toLocaleString('ko-KR') + '</span>' : ''}<br><span class="sub">${esc(e.src)}</span></td>
+    <td class="n">${won(e.amt)}${e.est ? '<span class="est">*</span>' : ''}${e.loan ? `<br><span class="lo">(차입금 ${won(e.loan)})</span>${e.lenders && e.lenders.length ? '<br><span class="sub">' + esc(e.lenders.join(', ')) + '</span>' : ''}` : ''}</td></tr>`).join('');
+  const wait = !s.ready ? `<div class="msg est">이 종목의 내부자 공시를 아직 모으는 중이에요${s.all ? ` (${s.done}/${s.all}건 읽음)` : ''}. 시가총액이 큰 종목부터 차례로 채우고 있어요.</div>` : '';
+  $('schB').innerHTML = `<div class="kv">${s.mkt ? esc(s.mkt) + ' · ' : ''}최근 3년 매수 <b>${won(s.buy)}</b> · 매도 <b>${won(s.sell)}</b> · 증여 <b>${won(s.gift)}</b>${s.loan ? ` · <span class="lo">차입금 매수 ${won(s.loan)}</span>` : ''}</div>
+    ${wait}
+    <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:#2f6fde"></i>매도</span><span><i style="background:var(--gift)"></i>증여</span><span>* 현재가로 추정</span></div>
+    <div class="pxw"><div class="pxh"><span>3년 주가(종가)와 월별 내부자 거래 금액</span><span id="pxlast"></span></div><svg id="pxsvg" role="img" aria-label="3년 주가 그래프와 월별 매수·매도·증여 막대"></svg></div>
+    ${s.prices && s.prices.length > 1 ? '' : '<div class="msg">주가를 아직 받지 못해 막대만 보여요.</div>'}
+    ${s.events.length ? `<table><thead><tr><th>날짜</th><th>누가</th><th>내용</th><th style="text-align:end">금액</th></tr></thead><tbody>${rows}</tbody></table>` : `<div class="msg">${s.ready ? '최근 3년 동안 내부자 매수·매도·증여 기록이 없어요.' : ''}</div>`}
+    <div class="msg">여러 공시에 같은 거래가 나오면 한 번만 넣었어요. 날짜를 누르면 원문이 열려요.${s.at ? ' · ' + esc(s.at) + ' 기준' : ''}</div>`;
+  drawPx(s);
+}
+if (STATIC) {
+  $('qw').hidden = false;
+  let qt = null;
+  $('q').addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(suggest, 120); });
+  $('q').addEventListener('focus', () => { loadIdx(); if ($('q').value) suggest(); });
+  $('q').addEventListener('keydown', ev => {
+    if (ev.key === 'Enter') { const b = $('qs').querySelector('button[data-sc]'); if (b) { ev.preventDefault(); openStock(b.dataset.sc, b.dataset.nm); } }
+    if (ev.key === 'Escape') $('qs').hidden = true;
+  });
+  $('qs').addEventListener('click', ev => { const b = ev.target.closest('button[data-sc]'); if (b) openStock(b.dataset.sc, b.dataset.nm); });
+  document.addEventListener('click', ev => { if (!ev.target.closest('#qw')) $('qs').hidden = true; });
+}
 
 /* 구글 밖에서 열었을 때만 쓰는 예시 데이터 */
 const DEMO = {

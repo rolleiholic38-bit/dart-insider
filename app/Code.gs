@@ -1093,16 +1093,12 @@ function consensus_(code, wiseHtml) {
 
 /** 네이버 리서치의 종목 리포트 최근 6개: 제목·증권사·날짜·링크 */
 function reportsDiag_(code) {
-  var urls = [
-    'https://finance.naver.com/research/company_list.naver?searchType=itemCode&itemCode=' + code,
-    'https://m.stock.naver.com/api/research/company?itemCode=' + code + '&page=1&pageSize=6',
-    'https://m.stock.naver.com/front-api/research/list?category=company&itemCode=' + code + '&page=1&pageSize=6',
-    'https://m.stock.naver.com/api/stock/' + code + '/research?page=1&pageSize=6',
-    'https://stock.naver.com/api/domestic/research/company?itemCode=' + code
-  ];
+  var B = 'https://m.stock.naver.com/api/research/company';
+  var urls = [B + '?itemCode=' + code, B + '?code=' + code, B + '?itemcode=' + code, B + '/' + code, B + '?searchType=itemCode&itemCode=' + code, B + '?stockCode=' + code, B + '?query=' + code,
+    'https://m.stock.naver.com/api/stock/' + code + '/research', 'https://m.stock.naver.com/api/research/stock/' + code, 'https://m.stock.naver.com/api/research/company/item/' + code];
   return UrlFetchApp.fetchAll(urls.map(function (u) { return { url: u, muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://m.stock.naver.com/' } }; })).map(function (r, i) {
-    var h = r.getContentText('UTF-8'), k = h.search(/\.pdf|nid|researchId|reportId/);
-    return i + ':' + r.getResponseCode() + '/' + h.length + '/' + (h.match(/\.pdf/g) || []).length + ' ' + h.slice(Math.max(0, k - 150), k + 250).replace(/\s+/g, ' ');
+    var h = r.getContentText('UTF-8'), codes = (h.match(/"itemCode":"(\w+)"/g) || []).slice(0, 4).join(',');
+    return i + ':' + r.getResponseCode() + '/' + h.length + ' ' + codes;
   }).join(' || ');
 }
 

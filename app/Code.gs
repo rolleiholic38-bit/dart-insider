@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v28';
+var APP_VERSION = '12-25 v29';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -136,7 +136,8 @@ function runRefresh_(ymd, budget) {
     if (!d) return;
     if (d.t === 'plan') { if (d.c === 'B' || d.c === 'G') hits.push({ x: x, d: d }); }
     else if (!Array.isArray(d.l)) return;
-    else if (d.l && d.l.length) hits.push({ x: x, d: d });
+    // 매수·증여 줄이 있는 공시만 카드로(매도만 있는 공시는 빼요)
+    else if ((d.l || []).some(function (l) { return l.c === 'B' && !NOTBUY_RE.test(l.r || ''); } ) || (d.l || []).some(function (l) { return l.c === 'GI' || l.c === 'GO'; })) hits.push({ x: x, d: d });
   });
 
   // 4) 회사별 부가 정보: 기업개황(영구), 시세·자사주·임원 목록·1년 공시 목록(일별)
@@ -400,6 +401,7 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
   var buy = 0, gift = 0, est = false, lines = [], inst = null;
   if (d.t !== 'plan') {
     (d.l || []).forEach(function (l) {
+      if (l.c === 'S' || (l.c === 'B' && NOTBUY_RE.test(l.r || ''))) return; // 카드에는 매수·증여 줄만
       var p = l.p || pDay;
       lines.push({ r: l.r, d: l.d, w: l.w || '', q: l.q, p: l.p, amt: p ? Math.abs(l.q) * p : null });
     });

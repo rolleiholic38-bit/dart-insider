@@ -216,12 +216,12 @@ const fromIn = v => v.replace(/-/g, '');
 const dayLbl = () => { const v = fromIn($('day').value); $('dayL').textContent = v.length === 8 ? `${v.slice(0, 4)}. ${v.slice(4, 6)}. ${v.slice(6, 8)}. (${'일월화수목금토'[new Date(+v.slice(0, 4), +v.slice(4, 6) - 1, +v.slice(6, 8)).getDay()]})` : ''; };
 const localYmd = (d = new Date()) => d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
 
-// 고강도 신호: 1년 안에 (1) 증여가 시총의 5% 이상(시총 1조 이상은 3% 이상), (2) 시총 300억 이상 종목에서 매수가 시총의 3% 이상, (3) 한 사람 매수가 20억 이상
+// 고강도 신호: 1년 안에 (1) 증여가 시총의 5% 이상(시총 1조 이상은 3% 이상), (2) 매수가 시총의 3% 이상(시총 500억 미만은 4% 이상), (3) 한 사람 매수가 20억 이상
 function hiWhy(o, cap) {
   if (!o) return [];
   const why = [];
   if (cap && o.gift && o.gift / cap * 100 >= (cap >= 1e12 ? 3 : 5)) why.push(`1년 증여 시총의 ${(o.gift / cap * 100).toFixed(1)}%`);
-  if (cap && cap >= 3e10 && o.buy && o.buy / cap * 100 >= 3) why.push(`1년 매수 시총의 ${(o.buy / cap * 100).toFixed(1)}%`);
+  if (cap && o.buy && o.buy / cap * 100 >= (cap < 5e10 ? 4 : 3)) why.push(`1년 매수 시총의 ${(o.buy / cap * 100).toFixed(1)}%`);
   if (o.top >= 2e9) why.push(`${o.topW || '한 사람'} 1년 매수 ${won(o.top)}`);
   return why;
 }

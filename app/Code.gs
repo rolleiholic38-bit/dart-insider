@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v26';
+var APP_VERSION = '12-25 v27';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -236,7 +236,8 @@ function runRefresh_(ymd, budget) {
 
 var PV_PLAN = 6; // 거래계획보고서 해석 버전
 var PV_BIG = 4;  // 대량보유보고서 해석 버전(취득자금 조성내역 추가)
-function docVer_(t) { return t === 'plan' ? PV_PLAN : t === 'big' ? PV_BIG : PV; }
+var PV_MX = 3;  // 최대주주등소유주식변동신고서 해석 버전(표 맨 위 성명 읽기)
+function docVer_(t) { return t === 'plan' ? PV_PLAN : t === 'big' ? PV_BIG : t === 'mx' ? PV_MX : PV; }
 function needDoc_(d) { return !d || (d.err ? d.err < 3 : d.v !== docVer_(d.t)); }
 
 /** 원문을 묶음으로 읽어 해석해 둡니다. 시간이 모자라면 남은 개수를 돌려줍니다. */
@@ -770,8 +771,12 @@ var REASON_RE = /^(장내|장외|시간외|블록|대량)?\s*(매수|매도|취�
 function parseOwn_(tables, kind) {
   var lines = [], n = 0;
   tables.forEach(function (rows) {
-    var maxLen = 0, lastWho = '';
-    rows.forEach(function (c) { if (c.length > maxLen) maxLen = c.length; });
+    var maxLen = 0, lastWho = '', tableWho = '';
+    rows.forEach(function (c) {
+      if (c.length > maxLen) maxLen = c.length;
+      // 사람마다 표를 따로 두고 맨 위에 "성명 | 홍길동"으로 적는 신고서(최대주주등소유주식변동신고서 등)
+      for (var ci = 0; ci + 1 < c.length && !tableWho; ci++) if (/^성\s*명$/.test(c[ci].replace(/\s+/g, '')) && /[가-힣A-Za-z]/.test(c[ci + 1]) && c[ci + 1].length <= 40) tableWho = c[ci + 1].trim();
+    });
     // 머리행에서 "증감"과 "변동 후" 칸의 순서를 봅니다. 없으면 보고서 종류별 기본 순서.
     var order = kind === 'mx' ? null : 'bqa';
     for (var h = 0; h < rows.length; h++) {
@@ -816,6 +821,7 @@ function parseOwn_(tables, kind) {
       // 이름 칸이 위 줄과 합쳐져(rowspan) 빠진 줄은 위 줄의 이름을 이어 씁니다.
       if (who && cells.length >= maxLen - 1) lastWho = who;
       else if (!who && cells.length < maxLen && lastWho) who = lastWho;
+      if (!who && tableWho) who = tableWho;
       if (kindTxt && NONSTOCK_RE.test(kindTxt)) return;
       var tri = triple_(nums, sign, order);
       if (!tri) return;

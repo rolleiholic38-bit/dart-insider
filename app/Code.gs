@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v31';
+var APP_VERSION = '12-25 v32';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -483,6 +483,7 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
  * (사람·날짜·수량이 같은 거래는 공시마다 센 개수 중 가장 큰 수만큼만 인정).
  * 증여는 주는 쪽과 받는 쪽이 둘 다 보고하므로 날짜·수량이 같은 증여는 한 건으로 봅니다.
  */
+function dayNum_(d) { d = String(d || ''); return Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)) / 86400000; }
 function events_(rows, docs, price, withSell, instRatio) {
   var done = 0, buys = {}, gifts = {}, sells = {}, ratios = [];
   rows.forEach(function (r) {
@@ -529,6 +530,30 @@ function events_(rows, docs, price, withSell, instRatio) {
       if (r.k !== 'big' && !(d.ratio && d.ratio.b != null && Math.abs(d.ratio.a - d.ratio.b) >= 1)) return;
       ratios.push({ d: r.d, w: w, c: 'R', b: d.ratio ? d.ratio.b : null, a: d.ratio ? d.ratio.a : null, dq: instQ[w], n: r.n, src: KIND_LABEL[r.k] || '' });
     });
+  });
+  // 같은 사람·같은 수량의 매수(매도)가 다른 공시에 며칠 차이로 또 실리면(대량보유 9/28, 최대주주변동 9/30 등) 한 번만.
+  // 단가가 적힌 쪽, 그다음 이른 날짜를 남깁니다.
+  [buys, sells].forEach(function (pool) {
+    var by = {};
+    Object.keys(pool).forEach(function (k) { var e = pool[k].e, g = personKey_(e.w) + '|' + e.q; (by[g] = by[g] || []).push(k); });
+    Object.keys(by).forEach(function (g) {
+      var ks = by[g]; if (ks.length < 2) return;
+      ks.sort(function (a, b) { var x = pool[a].e, y = pool[b].e; return (y.p ? 1 : 0) - (x.p ? 1 : 0) || (x.d < y.d ? -1 : 1); });
+      var kept = [];
+      ks.forEach(function (k) {
+        var e = pool[k].e, dup = kept.some(function (j) { var f = pool[j].e; return f.n !== e.n && f.src !== e.src && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7 && pool[j].c >= pool[k].c; });
+        if (dup) delete pool[k]; else kept.push(k);
+      });
+    });
+  });
+  // 증여: 같은 날 주는 쪽(-) 줄이 있으면, 받는 쪽(+)만 있는 줄은 같은 증여의 다른 쪽이라 금액에서 뺍니다.
+  var goDay = {};
+  Object.keys(gifts).forEach(function (k) { if (gifts[k].co) goDay[gifts[k].e.d] = (goDay[gifts[k].e.d] || []).concat(k); });
+  Object.keys(gifts).forEach(function (k) {
+    var g = gifts[k]; if (g.co || !goDay[g.e.d]) return;
+    var gs = goDay[g.e.d].map(function (j) { return gifts[j]; }).filter(function (x) { return !x.take; });
+    if (gs.length === 1 && g.take) gs[0].take = g.take;
+    delete gifts[k];
   });
   var list = [], buy = 0, gift = 0, sell = 0, est = false;
   [[buys, 'B'], [sells, 'S']].forEach(function (pc) {
@@ -598,13 +623,13 @@ function buildSchedule_(cc, sc, ymd, corp, docs, targets, allowFetch) {
   if (!rows) return { pending: true, corp: info.n || '' };
   var m = corp.get('m:' + sc + ':' + ymd) || {};
   var px0 = sc ? corp.get('px2:' + sc + ':' + ymd) : null;
-  var ev = events_(rows, docs, priceFn_(px0, m.price || null), false, true);
+  var ev = events_(rows, docs, priceFn_(px0, m.price || null), true, true);
   var months = {};
   ev.list.forEach(function (e) {
     var k = (e.d || '').slice(0, 6);
     if (!k || e.c === 'R') return;
-    var o = months[k] || (months[k] = { m: k, buy: 0, gift: 0 });
-    if (e.c === 'B') o.buy += e.amt || 0; else o.gift += e.amt || 0;
+    var o = months[k] || (months[k] = { m: k, buy: 0, gift: 0, sell: 0 });
+    if (e.c === 'B') o.buy += e.amt || 0; else if (e.c === 'S') o.sell += e.amt || 0; else o.gift += e.amt || 0;
   });
   var ml = [];
   for (var i = 23; i >= 0; i--) {
@@ -619,7 +644,7 @@ function buildSchedule_(cc, sc, ymd, corp, docs, targets, allowFetch) {
   }).filter(function (e) { return e.d >= since; });
   var trM = {}, trC = {};
   trs.forEach(function (e) { var k = e.d.slice(0, 6); trM[k] = (trM[k] || 0) + (e.amt || 0); trC[k] = (trC[k] || 0) + 1; });
-  ml = ml.map(function (o) { o = { m: o.m, buy: o.buy, gift: o.gift }; if (trC[o.m]) { o.tr = trM[o.m]; o.trn = trC[o.m]; } return o; });
+  ml = ml.map(function (o) { o = { m: o.m, buy: o.buy, gift: o.gift, sell: o.sell || 0 }; if (trC[o.m]) { o.tr = trM[o.m]; o.trn = trC[o.m]; } return o; });
   // 아직 끝나지 않은 거래계획
   var plans = [];
   rows.forEach(function (r) {
@@ -642,7 +667,7 @@ function buildSchedule_(cc, sc, ymd, corp, docs, targets, allowFetch) {
   }
   var trAmt = 0; trs.forEach(function (e) { trAmt += e.amt || 0; });
   var evs = ev.list.concat(trs).sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; });
-  return { corp: info.n || '', since: since, ymd: ymd, events: evs, months: ml, prices: px || [], buy: ev.buy, gift: ev.gift, tr: trAmt, trN: trs.length, plans: plans, done: ev.done, all: ev.all, cap: m.cap || null, capAt: m.at || '' };
+  return { corp: info.n || '', since: since, ymd: ymd, events: evs, months: ml, prices: px || [], buy: ev.buy, gift: ev.gift, sell: ev.sell, tr: trAmt, trN: trs.length, plans: plans, done: ev.done, all: ev.all, cap: m.cap || null, capAt: m.at || '' };
 }
 
 function cacheGet_(k) {
@@ -879,7 +904,7 @@ var INST_RE = /(자산운용|투자운용|투자자문|운용\s*(주식회사|\(
 var INST_EN_RE = /(\bPLC\b|\bLimited\b|\bLtd\.?|\bL\.?L\.?C\.?|\bL\.?P\.?$|\bTrust\b|Investors?\b|Management|피엘씨|리미티드|엘엘씨|엘피$|트러스트|인베스터스|인베스트먼트|매니지먼트|펀드)/i;
 var BIZ_RE = /(Holdings?|Corporation|Corp\.?|Co\.,?\s*Ltd|Inc\.?$|홀딩스|코퍼레이션|컴퍼니|주식회사$)/i;
 var LEI_RE = /^[0-9A-Z]{18}[0-9]{2}$/;
-var INST_V = 2;
+var INST_V = 3; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

@@ -216,12 +216,12 @@ const fromIn = v => v.replace(/-/g, '');
 const dayLbl = () => { const v = fromIn($('day').value); $('dayL').textContent = v.length === 8 ? `${v.slice(0, 4)}. ${v.slice(4, 6)}. ${v.slice(6, 8)}. (${'일월화수목금토'[new Date(+v.slice(0, 4), +v.slice(4, 6) - 1, +v.slice(6, 8)).getDay()]})` : ''; };
 const localYmd = (d = new Date()) => d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
 
-// 고강도 신호: 1년 안에 (1) 증여가 시총의 5% 이상(시총 1조 이상은 3% 이상), (2) 매수가 시총의 3% 이상(시총 500억 미만은 4% 이상), (3) 한 사람 매수가 20억 이상
+// 고강도 신호: 1년 안에 (1) 증여가 시총의 5% 이상(시총 1조 이상은 3% 이상), (2) 매수가 시총의 3% 이상(시총 300억 미만 5%, 300~500억 4%), (3) 한 사람 매수가 20억 이상
 function hiWhy(o, cap) {
   if (!o) return [];
   const why = [];
   if (cap && o.gift && o.gift / cap * 100 >= (cap >= 1e12 ? 3 : 5)) why.push(`1년 증여 시총의 ${(o.gift / cap * 100).toFixed(1)}%`);
-  if (cap && o.buy && o.buy / cap * 100 >= (cap < 5e10 ? 4 : 3)) why.push(`1년 매수 시총의 ${(o.buy / cap * 100).toFixed(1)}%`);
+  if (cap && o.buy && o.buy / cap * 100 >= (cap < 3e10 ? 5 : cap < 5e10 ? 4 : 3)) why.push(`1년 매수 시총의 ${(o.buy / cap * 100).toFixed(1)}%`);
   if (o.top >= 2e9) why.push(`${o.topW || '한 사람'} 1년 매수 ${won(o.top)}`);
   return why;
 }
@@ -291,7 +291,7 @@ function card(it) {
   const who = [it.flr, it.ofcps, it.major && it.major !== '-' ? it.major : ''].filter(Boolean).map(esc).join(' · ');
   const url = 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=' + encodeURIComponent(it.rcept);
 
-  const clu = it.group && !it.solo ? `<span class="clu">(군집${it.gift > it.buy ? '증여' : '매수'} ${new Set(it.group.map(g => g.flr)).size}명)</span>` : '';
+  const clu = it.group && !it.solo ? `<span class="clu">(군집${it.gift > it.buy ? '증여' : '매수'} ${it.people || new Set(it.group.map(g => g.flr)).size}명)</span>` : '';
   return `<div class="card">
     <div>
       <div class="nm">${esc(it.corp)} ${clu}${hiBadge(it.ins, it.cap)}</div>
@@ -333,13 +333,13 @@ function grouped(src) {
       const cnt = new Map();
       (i.lines || []).forEach(l => {
         const kd = lineKind(l); if (!kd) return;
-        const k = kd + '|' + l.d + '|' + Math.abs(l.q);
-        const c = (cnt.get(k) || 0) + 1; cnt.set(k, c);
+        const k0 = kd + '|' + l.d + '|' + Math.abs(l.q);
+        const c = (cnt.get(k0) || 0) + 1; cnt.set(k0, c);
+        const k = k0 + '#' + c; // 같은 공시 안에서 같은 수량이 두 번이면 두 건(예: 신윤영·김용건 각각 수증)
         const person = l.w && !/이름 확인 필요/.test(l.w) ? l.w : null;
         const o = tx.get(k);
-        if (!o) tx.set(k, { n: c, l, kd, person: person || i.flr, named: !!person || i.kind === 'own', item: i });
+        if (!o) tx.set(k, { n: 1, l, kd, person: person || i.flr, named: !!person || i.kind === 'own', item: i });
         else {
-          if (c > o.n) o.n = c;
           // 본인이 낸 소유보고나 이름이 적힌 줄을 회사 공시보다 앞세웁니다
           if (!o.named && (person || i.kind === 'own')) Object.assign(o, { l, person: person || i.flr, named: true, item: i });
           if (!o.l.amt && l.amt) o.l = Object.assign({}, o.l, { amt: l.amt });
@@ -347,15 +347,18 @@ function grouped(src) {
       });
     });
     // 증여는 주는 쪽(-)만, 받는 쪽만 공시된 증여는 받는 쪽으로
-    const goKeys = new Set([...tx.values()].filter(o => o.kd === 'GO').map(o => o.l.d + '|' + Math.abs(o.l.q)));
+    // 같은 날 주는 쪽(-) 줄이 하나라도 있으면 그날 받는 쪽(+) 줄은 금액에 넣지 않습니다(수량이 나뉘어 적혀도).
+    const goKeys = new Set([...tx.values()].filter(o => o.kd === 'GO').map(o => o.l.d));
     let buy = 0, gift = 0;
     const persons = new Map();
     for (const o of tx.values()) {
       const amt = (o.l.amt || 0) * o.n;
       if (o.kd === 'B') buy += amt;
-      else if (o.kd === 'GO' || !goKeys.has(o.l.d + '|' + Math.abs(o.l.q))) gift += amt;
-      if (!persons.has(o.person)) persons.set(o.person, { lines: [], items: new Set() });
+      else if (o.kd === 'GO' || !goKeys.has(o.l.d)) gift += amt;
+      if (!persons.has(o.person)) persons.set(o.person, { lines: [], items: new Set(), give: false, buy: false });
       const p = persons.get(o.person);
+      if (o.kd === 'B') p.buy = true;
+      if (o.kd === 'GO' || (o.kd === 'GI' && !goKeys.has(o.l.d))) p.give = true;
       for (let k = 0; k < o.n; k++) p.lines.push(o.l);
       p.items.add(o.item);
     }
@@ -369,16 +372,17 @@ function grouped(src) {
     arr.forEach(i => { if (i.fund && i.fund.loan && !fundSeen.has(i.fund.loan + '|' + i.fund.total)) { fundSeen.add(i.fund.loan + '|' + i.fund.total); loan += i.fund.loan; ftot += i.fund.total || 0; (i.fund.lenders || []).forEach(x => lenders.includes(x) || lenders.push(x)); } });
     const rows = [...persons.entries()].map(([name, p]) => {
       const own = arr.find(i => i.flr === name) || [...p.items][0];
-      return { flr: name, ofcps: own && own.flr === name ? own.ofcps : '', major: own && own.flr === name ? own.major : '', rcept: own.rcept, lines: p.lines, kind: 'own', plan: null, amount: 0, fund: own && own.flr === name ? own.fund : null, err: 0 };
+      return { give: p.give, bought: p.buy, flr: name, ofcps: own && own.flr === name ? own.ofcps : '', major: own && own.flr === name ? own.major : '', rcept: own.rcept, lines: p.lines, kind: 'own', plan: null, amount: 0, fund: own && own.flr === name ? own.fund : null, err: 0 };
     }).concat(plans.map(i => Object.assign({}, i, { amount: 0 }))).sort((a, b) => b.lines.reduce((s, l) => s + (l.amt || 0), 0) - a.lines.reduce((s, l) => s + (l.amt || 0), 0));
     const f = arr.find(i => i.cap) || arr[0], amount = buy + gift;
-    const people = new Set(rows.map(r => r.flr)).size;
+    // 군집 인원: 증여 카드는 준 사람 수, 매수 카드는 산 사람 수
+    const people = new Set(rows.filter(r => r.kind === 'plan' || (gift > buy ? r.give : r.bought)).map(r => r.flr)).size;
     if (people < 2) { // 묶고 보니 한 사람이면 군집이 아닙니다
       out.push(Object.assign({}, f, { group: rows, solo: true, buy, gift, amount, est: arr.some(i => i.est), err: 0, lines: [], plan: null, ratio: f.cap && amount ? amount / f.cap * 100 : null, fund: loan ? { loan, total: ftot, lenders } : null }));
       continue;
     }
     out.push(Object.assign({}, f, {
-      group: rows, kind: arr.every(i => i.kind === 'plan') ? 'plan' : f.kind, buy, gift, amount,
+      group: rows, people, kind: arr.every(i => i.kind === 'plan') ? 'plan' : f.kind, buy, gift, amount,
       est: arr.some(i => i.est), err: 0, lines: [], plan: null, rcept: arr.map(i => i.rcept).sort().pop(),
       ratio: f.cap && amount ? amount / f.cap * 100 : null,
       fund: loan ? { loan, total: ftot, lenders } : null
@@ -486,12 +490,12 @@ async function openSch(cc, nm) {
     const rows = s.events.map(e => `<tr>
       <td><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(e.n)}" target="_blank" rel="noopener">${esc(e.d.slice(2, 4) + '.' + e.d.slice(4, 6) + '.' + e.d.slice(6, 8))}</a></td>
       <td>${esc(e.w)}</td>
-      <td>${e.c === 'R' ? ratioTxt(e) : e.c === 'T' ? '<b style="color:var(--tr)">자사주</b>' : `<span class="${e.c === 'B' ? 'yes' : ''}" style="${e.c === 'G' ? 'color:var(--gift);font-weight:700' : ''}">${e.c === 'B' ? '매수' : '증여'}</span> ${sh(e.q)}${e.x > 1 ? ` <span class="sub">(${sh(e.u)}×${e.x}건)</span>` : ''}${e.p ? '<br><span class="sub">@' + Math.round(e.p).toLocaleString('ko-KR') + '</span>' : ''}`}<br><span class="sub">${esc(e.src)}</span></td>
+      <td>${e.c === 'R' ? ratioTxt(e) : e.c === 'T' ? '<b style="color:var(--tr)">자사주</b>' : `<span class="${e.c === 'B' ? 'yes' : ''}" style="${e.c === 'G' ? 'color:var(--gift);font-weight:700' : e.c === 'S' ? 'color:#2f6fde;font-weight:700' : ''}">${e.c === 'B' ? '매수' : e.c === 'S' ? '매도' : '증여'}</span> ${sh(e.q)}${e.x > 1 ? ` <span class="sub">(${sh(e.u)}×${e.x}건)</span>` : ''}${e.p ? '<br><span class="sub">@' + Math.round(e.p).toLocaleString('ko-KR') + '</span>' : ''}`}<br><span class="sub">${esc(e.src)}</span></td>
       <td class="n">${e.c === 'R' ? '' : won(e.amt)}${e.est ? '<span class="est">*</span>' : ''}</td></tr>`).join('');
-    $('schB').innerHTML = `<div class="kv">최근 2년 매수 <b>${won(s.buy)}</b> · 증여 <b>${won(s.gift)}</b>${s.cap ? ` · 당일 시총 <b>${won(s.cap)}</b> 대비 <b>${pct((s.buy + s.gift) / s.cap * 100)}</b>` : ''}${s.done < s.all ? ` <span class="est">(공시 ${s.done}/${s.all}건 읽음)</span>` : ''}</div>
+    $('schB').innerHTML = `<div class="kv">최근 2년 매수 <b>${won(s.buy)}</b> · 증여 <b>${won(s.gift)}</b>${s.sell ? ` · 매도 <b style="color:#2f6fde">${won(s.sell)}</b>` : ''}${s.cap ? ` · 당일 시총 <b>${won(s.cap)}</b> 대비 <b>${pct((s.buy + s.gift) / s.cap * 100)}</b>` : ''}${s.done < s.all ? ` <span class="est">(공시 ${s.done}/${s.all}건 읽음)</span>` : ''}</div>
       ${s.trN ? `<div class="kv">자사주 취득결정·신탁계약 <b style="color:var(--tr)">${s.trN}건</b>${s.tr ? ' · <b>' + won(s.tr) + '</b>' : ''}</div>` : ''}
       ${planBox(s.plans)}
-      <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="border:1.5px solid var(--gift)"></i>계획(거래 전)</span><span>* 공시일 종가로 추정</span></div>
+      <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="background:#2f6fde"></i>매도(아래로)</span><span><i style="border:1.5px solid var(--gift)"></i>계획(거래 전)</span><span>* 공시일 종가로 추정</span></div>
       <div class="pxw"><div class="pxh"><span>2년 주가(종가)와 월별 매수·증여·자사주 금액</span><span id="pxlast"></span></div><svg id="pxsvg" role="img" aria-label="2년 주가 그래프와 월별 매수·증여 막대"></svg></div>
       ${s.prices && s.prices.length > 1 ? '' : '<div class="msg">주가를 불러오지 못해 막대만 보여요.</div>'}
       ${s.events.length ? `<table><thead><tr><th>날짜</th><th>누가</th><th>내용</th><th style="text-align:end">금액</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="msg">최근 2년 동안 매수·증여 기록이 없어요.</div>'}
@@ -538,7 +542,7 @@ function drawPx(s) {
   }
   const draw = () => {
     const W = svg.clientWidth || 320, H = 300, L = 46, R = 8;
-    const pT = 10, pB = 160, bT = 178, bB = 272;
+    const pT = 10, pB = 160, bT = 178; let bB = 272;
     const X = ms0 => L + (ms0 - ta) / (tb - ta) * (W - L - R);
     let g = '';
     // 주가
@@ -551,20 +555,27 @@ function drawPx(s) {
       g += `<path d="${P.map((p, i) => (i ? 'L' : 'M') + X(t(p[0])).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('')}" style="fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round"/>`;
     }
     // 월별 세로 막대 (매수 아래, 증여 위로 쌓기)
-    const tot = m => m.buy + (m.sell || 0) + m.gift + (m.tr || 0);
-    const mx = Math.max(1, ...ms.map(tot), ...pboxes.map(p => p.amt));
-    const BH = bB - bT;
+    // 매도는 기준선 아래로 파란 막대. 위·아래가 같은 비율로 보이게 한 눈금을 씁니다.
+    const tot = m => m.buy + m.gift + (m.tr || 0);
+    const upMx = Math.max(0, ...ms.map(tot), ...pboxes.map(p => p.amt || 0));
+    const dnMx = Math.max(0, ...ms.map(m => m.sell || 0));
+    const span = bB - bT;
+    if (dnMx > 0) bB = bT + Math.round(span * Math.min(0.8, Math.max(0.3, upMx / (upMx + dnMx || 1))));
+    const mx = Math.max(1, (upMx + dnMx) || 1) * (dnMx > 0 ? 1 : 1);
+    const BH = dnMx > 0 ? span : span;
     g += `<line x1="${L}" x2="${W - R}" y1="${bB}" y2="${bB}" style="stroke:var(--line)"/>`;
-    if (mx > 1) g += `<text x="${L - 6}" y="${bT + 8}" text-anchor="end" style="fill:var(--mute);font-size:11px">${won(mx)}</text>`;
+    if (upMx > 1) g += `<text x="${L - 6}" y="${bT + 8}" text-anchor="end" style="fill:var(--mute);font-size:11px">${won(upMx)}</text>`;
+    if (dnMx > 1) g += `<text x="${L - 6}" y="${bT + span}" text-anchor="end" style="fill:#2f6fde;font-size:11px">-${won(dnMx)}</text>`;
     ms.forEach((m, i) => {
       const a = t(m.m + '01');
       const nx = i + 1 < ms.length ? t(ms[i + 1].m + '01') : tb;
       const x0 = X(a), x1 = X(nx), w = Math.max(2, (x1 - x0) * 0.62), cx = (x0 + x1) / 2;
       let top = bB;
-      [['buy', '매수', 'var(--acc)'], ['sell', '매도', '#2f6fde'], ['gift', '증여', 'var(--gift)'], ['tr', '자사주', 'var(--tr)']].forEach(([k, lb, col]) => {
+      [['buy', '매수', 'var(--acc)'], ['gift', '증여', 'var(--gift)'], ['tr', '자사주', 'var(--tr)']].forEach(([k, lb, col]) => {
         const h = (m[k] || 0) / mx * BH;
         if (h > 0) { top -= h; g += `<rect x="${(cx - w / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" style="fill:${col}"><title>${m.m.slice(0, 4)}.${m.m.slice(4)} ${lb} ${won(m[k])}</title></rect>`; }
       });
+      if (m.sell > 0) { const h = Math.max(1, m.sell / mx * BH); g += `<rect x="${(cx - w / 2).toFixed(1)}" y="${bB.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" style="fill:#2f6fde"><title>${m.m.slice(0, 4)}.${m.m.slice(4)} 매도 ${won(m.sell)}</title></rect>`; }
       if (m.trn && !m.tr) g += `<circle cx="${cx.toFixed(1)}" cy="${(bB - 5).toFixed(1)}" r="4" style="fill:var(--tr)"><title>${m.m.slice(0, 4)}.${m.m.slice(4)} 자사주 ${m.trn}건 (금액 확인 못 함)</title></circle>`;
       if (tot(m) > 0 && x1 - x0 > 26) g += `<text x="${cx.toFixed(1)}" y="${(top - 4).toFixed(1)}" text-anchor="middle" style="fill:var(--ink);font-size:10px">${won(tot(m))}</text>`;
       // 달 경계선과 이름

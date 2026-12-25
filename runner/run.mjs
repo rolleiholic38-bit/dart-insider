@@ -1,6 +1,6 @@
 // GitHub Actions에서 실행: DART를 읽어 store/에 쌓고, site/에 정적 페이지와 JSON 자료를 만듭니다.
 import vm from 'node:vm';
-import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as G from './shim.mjs';
@@ -68,6 +68,10 @@ export function exportSite(ctx) {
     const v = sched.get(k); if (v) writeFileSync(path.join(SITE, 'data/sched', m[1] + '_' + m[2] + '.json'), JSON.stringify(v));
   }
   let pfN = 0, pfE = 0, pfR = 0;
+  // 6시간이 지나 캐시에서 빠진 종목설명도 마지막으로 받은 것을 계속 보여 줍니다.
+  const keep = path.join(G.STORE, 'pfkeep'); mkdirSync(keep, { recursive: true });
+  for (const [k, v] of G.cacheEntries('pf7:')) { try { if (JSON.parse(v).pf) writeFileSync(path.join(keep, k.slice(4) + '.json'), v); } catch (e) {} }
+  for (const f of readdirSync(keep)) if (f.endsWith('.json')) writeFileSync(path.join(SITE, 'data/pf', f), readFileSync(path.join(keep, f)));
   for (const [k, v] of G.cacheEntries('pf7:')) {
     writeFileSync(path.join(SITE, 'data/pf', k.slice(4) + '.json'), v);
     try { const o = JSON.parse(v); pfN++; if (o.pf.estSrc) pfE++; if (o.pf.reports && o.pf.reports.length) pfR++; if (pfN === 1) console.log('종목설명 예시', k, JSON.stringify(o.pf.per), o.pf.estNote || '', o.pf.repNote || '', JSON.stringify(o.pf.val || null), JSON.stringify(o.pf.now || null), JSON.stringify((o.pf.reports || [])[0] || null)); } catch (e) {}
@@ -105,6 +109,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
         } catch (e) { console.log('지난 날짜 오류', d, e.message); break; }
       }
     }
+    // 지난 날짜 카드의 종목설명이 비지 않게: 아직 받아 둔 적 없는 종목만 네이버에서 받습니다(OpenDART는 쓰지 않음).
+    try {
+      const keep = path.join(G.STORE, 'pfkeep'); mkdirSync(keep, { recursive: true });
+      const res2 = ctx.store_('result'), need = new Set();
+      for (const k of G.sheetKeys('result')) { const v = res2.get(k); ((v && v.items) || []).forEach(i => { if (i.code && !existsSync(path.join(keep, i.code + '.json')) && !G.CacheService.getScriptCache().get('pf7:' + i.code)) need.add(i.code); }); }
+      const until2 = Date.now() + 3 * 60000; let got = 0;
+      for (const code of need) { if (Date.now() > until2) break; try { ctx.getProfile(code); got++; } catch (e) {} }
+      console.log(`종목설명 새로 받기 ${got}/${need.size}`);
+    } catch (e) { console.log('종목설명 받기 오류', e.message); }
     // 종목검색 자료 모으기: 평일 낮(7~22시)에는 짧게, 밤·주말에는 길게
     const dow = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'u'));
     const hour = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'H'));

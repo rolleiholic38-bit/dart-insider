@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v23';
+var APP_VERSION = '12-25 v24';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -535,8 +535,14 @@ function events_(rows, docs, price, withSell, instRatio) {
     var amt = p ? n * e.q * p : null;
     gift += amt || 0;
     var w = g.give && g.take ? g.give + ' → ' + g.take : (g.give ? g.give + ' (줌)' : g.take + ' (받음)');
-    list.push({ d: e.d, w: w, c: 'G', q: n * e.q, p: e.p, amt: amt, est: !e.p, src: e.src, n: e.n });
+    var gr = { d: e.d, w: w, c: 'G', q: n * e.q, p: e.p, amt: amt, est: !e.p, src: e.src, n: e.n };
+    if (n > 1) { gr.u = e.q; gr.x = n; } // 같은 날 같은 수량 여러 번(예: 1만주×2)
+    list.push(gr);
   });
+  // 같은 기관의 같은 보유비율 보고(정정 공시 등)는 가장 늦은 것 한 번만
+  var rk = {};
+  ratios.sort(function (a, b) { return a.d < b.d ? 1 : -1; });
+  ratios = ratios.filter(function (e) { var k = personKey_(e.w) + '|' + e.b + '|' + e.a + '|' + (e.dq || ''); if (rk[k]) return false; rk[k] = 1; return true; });
   list = list.concat(ratios);
   list.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; });
   return { list: list, buy: buy, gift: gift, sell: sell, est: est, done: done, all: rows.filter(function (r) { return r.k !== 'plan'; }).length };
@@ -837,7 +843,7 @@ function ratio_(tables) {
 }
 
 /** 자산운용사·연기금·외국계 운용사 같은 기관 보고자 */
-var INST_RE = /(자산운용|투자운용|투자자문|운용|연금|공제회|기금|투자신탁|증권|보험|은행|캐피탈|파트너스|인베스트|Asset|Capital|Invest|Management|Advis|Fund|Partners|Holdings?|Securities|Bank|Trust|Pension|BlackRock|Vanguard|Fidelity|Morgan|Goldman|Norges|LLC|L\.?P\.?|Ltd|Limited|Inc\b|Corp|PLC|GmbH|\bAG\b|N\.V\.|S\.A\.)/i;
+var INST_RE = /(자산운용|투자운용|투자자문|운용\s*(주식회사|\(주\))?$|연금|공제회|기금|투자신탁|증권(주식회사|\(주\))?$|보험|은행|Asset|Invest(ment)?s?\s*Manage|Advis[oe]rs?|Fund|Securities|Bank|Pension|Capital\s*(Research|Group|Manage)|BlackRock|Vanguard|Fidelity|Morgan\s*Stanley|JP\s*Morgan|Goldman|Norges|\bGIC\b|GIC\s*Private|Temasek|Wellington|T\.?\s*Rowe|Invesco|State\s*Street|Schroder|Templeton|Dimensional|First\s*Eagle|Lazard|Allianz|Amundi|\bUBS\b|Nomura|Citi(group|bank))/i;
 function isInst_(name) { return INST_RE.test(String(name || '')); }
 
 /**

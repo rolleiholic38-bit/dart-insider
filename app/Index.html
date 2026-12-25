@@ -662,9 +662,14 @@ async function sectorSearch() {
   $('sq').blur();
   if (!sDesc) [sDesc] = await Promise.all([getJson('data/s/desc.json'), loadIdx()]);
   if (tok !== dlgTok) return;
-  if (!sDesc || !sIdx) { $('schB').innerHTML = '<div class="msg">섹터검색 자료를 아직 만드는 중이에요.</div>'; return; }
+  if (!sIdx) { $('schB').innerHTML = '<div class="msg">섹터검색 자료를 아직 만드는 중이에요.</div>'; return; }
+  sDesc = sDesc || {};
   const words = raw.split(/\s+/).filter(Boolean), q = words.map(w => w.toLowerCase());
-  const hits = sIdx.list.filter(x => { const t = (sDesc[x[1]] || '').toLowerCase(); return t && q.every(w => t.includes(w)); });
+  // 종목명에 낱말이 들어간 종목을 먼저, 그다음 기업개요에 들어간 종목 (각각 시가총액 순)
+  const byName = sIdx.list.filter(x => q.every(w => String(x[0]).toLowerCase().includes(w)));
+  const nameSet = new Set(byName.map(x => x[1]));
+  const byDesc = sIdx.list.filter(x => { if (nameSet.has(x[1])) return false; const t = (sDesc[x[1]] || '').toLowerCase(); return t && q.every(w => t.includes(w)); });
+  const hits = byName.concat(byDesc);
   const snip = t => {
     const i = Math.max(0, t.toLowerCase().indexOf(q[0])), a = Math.max(0, i - 40);
     let h = esc((a ? '…' : '') + t.slice(a, a + 140) + (t.length > a + 140 ? '…' : ''));
@@ -672,10 +677,10 @@ async function sectorSearch() {
     return h;
   };
   const total = Object.keys(sDesc).length;
-  $('schB').innerHTML = `${sqBox(raw)}<div class="kv">기업개요에 "${esc(raw)}"가 들어 있는 종목 <b>${hits.length}개</b> · 시가총액 큰 순</div>
+  $('schB').innerHTML = `${sqBox(raw)}<div class="kv">"${esc(raw)}" 종목 <b>${hits.length}개</b> · 이름에 들어간 종목 ${byName.length}개 먼저, 그다음 기업개요 · 각각 시가총액 큰 순</div>
     <div id="bk"></div>
     <div class="msg">타임라인으로 겹쳐 볼 종목을 고르고 <b>저장</b>을 누르면 담아 둬요. 다른 낱말로 또 찾아 더 담은 뒤 <b>타임라인 보기</b>를 누르세요(모두 합쳐 60개까지).</div>
-    <div class="sres">${hits.slice(0, 500).map(x => `<div class="it"><input type="checkbox" id="ck${esc(x[1])}" data-sc="${esc(x[1])}" data-nm="${esc(x[0])}"${basket().some(b => b[0] === x[1]) ? ' checked' : ''}><label for="ck${esc(x[1])}"><b>${esc(x[0])}</b> <span class="sub">${esc(x[1])} · ${esc(x[2] || '')}${x[3] ? '' : ' · 내부자 자료 모으는 중'}</span><br><span class="sub">${snip(sDesc[x[1]])}</span></label><button data-open="${esc(x[1])}" data-nm="${esc(x[0])}">상세</button></div>`).join('')}</div>
+    <div class="sres">${hits.slice(0, 500).map(x => `<div class="it"><input type="checkbox" id="ck${esc(x[1])}" data-sc="${esc(x[1])}" data-nm="${esc(x[0])}"${basket().some(b => b[0] === x[1]) ? ' checked' : ''}><label for="ck${esc(x[1])}"><b>${esc(x[0])}</b> <span class="sub">${esc(x[1])} · ${esc(x[2] || '')}${x[3] ? '' : ' · 내부자 자료 모으는 중'}</span><br><span class="sub">${sDesc[x[1]] ? snip(sDesc[x[1]]) : '기업개요 받는 중'}</span></label><button data-open="${esc(x[1])}" data-nm="${esc(x[0])}">상세</button></div>`).join('')}</div>
     <div class="tlbar"><span class="sub" id="tlcnt"></span><button id="tlsave">저장</button><button class="pri" id="tlgo">타임라인 보기</button></div>
     ${hits.length > 500 ? '<div class="msg">앞의 500개만 보여요. 낱말을 하나 더 띄어 넣으면 모두 들어간 종목만 남아요.</div>' : ''}
     <div class="msg">상세를 누르면 3년 주가·내부자 거래가 열려요. 기업개요는 네이버 증권 종목분석에서 받아요${sIdx.total && total < sIdx.total ? ` (지금 ${total}/${sIdx.total}종목 받음)` : ''}.</div>`;

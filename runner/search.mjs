@@ -446,6 +446,8 @@ export function exportSearch(site) {
   const ds = rj(path.join(DIR, 'desc.json'), {}), dout = {};
   Object.keys(ds).forEach(sc => { if (ds[sc][1]) dout[sc] = ds[sc][1]; });
   wj(path.join(dst, 'desc.json'), dout);
+  ['066570', '005930'].forEach(sc => { const x = ((meta && meta.list) || []).find(y => y[0] === sc); console.log('[검색] 목록 확인', sc, x ? x[2] : '목록에 없음', have.has(sc) ? '파일 있음' : '파일 없음', dout[sc] ? '개요 있음' : '개요 없음'); });
+  console.log('[검색] 기업개요 받은 종목', Object.keys(dout).length);
   wj(path.join(dst, 'list.json'), { at: meta && meta.at, total: ((meta && meta.list) || []).length, ready: list.filter(x => x[3]).length, list });
   return list.length;
 }

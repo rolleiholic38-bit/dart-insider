@@ -49,7 +49,7 @@ function debugItem(ctx, ymd, code) {
   const corp = ctx.store_('corp'), docs = ctx.store_('docs');
   const y = corp.get('yl:' + it.cc);
   console.log('debug yl', y && y.from, y && y.upto, y && y.l && y.l.length, 'ins', JSON.stringify(it.ins), JSON.stringify(it.ins2));
-  ((y && y.l) || []).filter(x => !process.env.DEBUG_FROM || (x.d >= process.env.DEBUG_FROM && x.d <= ctx.ymdShift_(process.env.DEBUG_FROM, 365))).filter(x => { const d = docs.get('d:' + x.n) || {}; return (d.l || []).length || d.ratio; }).slice(0, 40).forEach(x => { const d = docs.get('d:' + x.n) || {}; console.log('debug row', x.d, x.k, x.f, ctx.isInst_(x.f), d.t, d.v, d.err || '', JSON.stringify(d.ratio || null), (d.l || []).slice(0, 12).map(l => l.c + ':' + l.r + ':' + l.d + ':' + l.w + ':' + l.q + '@' + l.p).join(' ')); });
+  ((y && y.l) || []).filter(x => !process.env.DEBUG_FROM || (x.d >= process.env.DEBUG_FROM && x.d <= ctx.ymdShift_(process.env.DEBUG_FROM, 365))).filter(x => { const d = docs.get('d:' + x.n) || {}; return (d.l || []).length || d.ratio; }).slice(0, 40).forEach(x => { const d = docs.get('d:' + x.n) || {}; console.log('debug row', x.n, x.d, x.k, x.f, ctx.isInst_(x.f), d.t, d.v, d.err || '', JSON.stringify(d.ratio || null), (d.l || []).slice(0, 12).map(l => l.c + ':' + l.r + ':' + l.d + ':' + l.w + ':' + l.q + '@' + l.p).join(' ')); });
 }
 
 export function exportSite(ctx) {

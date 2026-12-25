@@ -141,6 +141,7 @@ td a{color:inherit}
     <option value="ratio">시총 대비순</option>
     <option value="ins">1년 합계순</option>
     <option value="time">최신순</option>
+    <option value="cap">시가총액 큰 순</option>
   </select>
 </div>
 <div class="stat" id="stat">불러오는 중…</div>
@@ -356,7 +357,7 @@ function render() {
   if (filt === 'gift') items = items.filter(i => i.gift || (i.kind === 'plan' && i.plan && i.plan.c === 'G'));
   if (filt === 'plan') items = items.filter(i => i.kind === 'plan' || (i.group && i.group.some(g => g.kind === 'plan')));
   const s = $('sort').value;
-  const key = { amt: i => i.amount || 0, ratio: i => i.ratio || 0, ins: i => (i.ins && i.ins.total) || 0, time: i => Number(i.rcept) }[s];
+  const key = { amt: i => i.amount || 0, ratio: i => i.ratio || 0, ins: i => (i.ins && i.ins.total) || 0, time: i => Number(i.rcept), cap: i => i.cap || 0 }[s];
   items.sort((a, b) => key(b) - key(a));
   L.innerHTML = items.length ? items.map(card).join('')
     : `<div class="empty">${data.staticEmpty ? '이 날짜 자료가 없어요. 평일 7시~22시에 15분마다 새로 읽어요.' : data.empty ? '아직 읽지 않은 날짜예요. 새로고침을 눌러 주세요.' : '이 날짜에는 매수·증여 공시가 없어요.'}</div>`;
@@ -647,6 +648,8 @@ async function openStock(sc, nm) {
 }
 let sDesc = null;
 const reEsc = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+let sSort = 'name';
+const sortSel = () => `<select id="ssort" aria-label="정렬" style="min-height:34px;font-size:13px;margin-inline-start:auto"><option value="name"${sSort === 'name' ? ' selected' : ''}>이름 일치 먼저</option><option value="cap"${sSort === 'cap' ? ' selected' : ''}>시가총액 큰 순</option><option value="capr"${sSort === 'capr' ? ' selected' : ''}>시가총액 작은 순</option></select>`;
 const sqBox = v => `<div style="display:flex;gap:6px;margin:0 0 8px"><input id="sq2" type="search" value="${esc(v)}" placeholder="다른 낱말로 다시 찾기" aria-label="섹터검색 낱말" enterkeyhint="search" style="flex:1;margin:0"><button id="sq2go" class="pri" style="flex:none">검색</button></div>`;
 function reSearch() {
   const v = ($('sq2') || {}).value || ''; if (!v.trim()) return;
@@ -669,7 +672,10 @@ async function sectorSearch() {
   const byName = sIdx.list.filter(x => q.every(w => String(x[0]).toLowerCase().includes(w)));
   const nameSet = new Set(byName.map(x => x[1]));
   const byDesc = sIdx.list.filter(x => { if (nameSet.has(x[1])) return false; const t = (sDesc[x[1]] || '').toLowerCase(); return t && q.every(w => t.includes(w)); });
-  const hits = byName.concat(byDesc);
+  const rank = new Map(sIdx.list.map((x, i) => [x[1], i])); // 목록은 시가총액 큰 순
+  let hits = byName.concat(byDesc);
+  if (sSort === 'cap') hits = hits.slice().sort((a, b) => rank.get(a[1]) - rank.get(b[1]));
+  if (sSort === 'capr') hits = hits.slice().sort((a, b) => rank.get(b[1]) - rank.get(a[1]));
   const snip = t => {
     const i = Math.max(0, t.toLowerCase().indexOf(q[0])), a = Math.max(0, i - 40);
     let h = esc((a ? '…' : '') + t.slice(a, a + 140) + (t.length > a + 140 ? '…' : ''));
@@ -677,7 +683,7 @@ async function sectorSearch() {
     return h;
   };
   const total = Object.keys(sDesc).length;
-  $('schB').innerHTML = `${sqBox(raw)}<div class="kv">"${esc(raw)}" 종목 <b>${hits.length}개</b> · 이름에 들어간 종목 ${byName.length}개 먼저, 그다음 기업개요 · 각각 시가총액 큰 순</div>
+  $('schB').innerHTML = `${sqBox(raw)}<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="kv">"${esc(raw)}" 종목 <b>${hits.length}개</b> (이름에 들어간 종목 ${byName.length}개)</span>${sortSel()}</div>
     <div id="bk"></div>
     <div class="msg">타임라인으로 겹쳐 볼 종목을 고르고 <b>저장</b>을 누르면 담아 둬요. 다른 낱말로 또 찾아 더 담은 뒤 <b>타임라인 보기</b>를 누르세요(모두 합쳐 60개까지).</div>
     <div class="sres">${hits.slice(0, 500).map(x => `<div class="it"><input type="checkbox" id="ck${esc(x[1])}" data-sc="${esc(x[1])}" data-nm="${esc(x[0])}"${basket().some(b => b[0] === x[1]) ? ' checked' : ''}><label for="ck${esc(x[1])}"><b>${esc(x[0])}</b> <span class="sub">${esc(x[1])} · ${esc(x[2] || '')}${x[3] ? '' : ' · 내부자 자료 모으는 중'}</span><br><span class="sub">${sDesc[x[1]] ? snip(sDesc[x[1]]) : '기업개요 받는 중'}</span></label><button data-open="${esc(x[1])}" data-nm="${esc(x[0])}">상세</button></div>`).join('')}</div>
@@ -686,6 +692,7 @@ async function sectorSearch() {
     <div class="msg">상세를 누르면 3년 주가·내부자 거래가 열려요. 기업개요는 네이버 증권 종목분석에서 받아요${sIdx.total && total < sIdx.total ? ` (지금 ${total}/${sIdx.total}종목 받음)` : ''}.</div>`;
   drawBk();
 }
+$('schB').addEventListener('change', ev => { if (ev.target.id === 'ssort') { saveChecks(); sSort = ev.target.value; sectorSearch(); } });
 $('schB').addEventListener('keydown', ev => { if (ev.target.id === 'sq2' && ev.key === 'Enter') { ev.preventDefault(); reSearch(); } });
 $('schB').addEventListener('click', ev => {
   if (ev.target.id === 'sq2go') return reSearch();

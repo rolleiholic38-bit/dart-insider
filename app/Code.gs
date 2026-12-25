@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v32';
+var APP_VERSION = '12-25 v33';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -546,6 +546,15 @@ function events_(rows, docs, price, withSell, instRatio) {
       });
     });
   });
+  // 최대주주변동처럼 이름 없이 적힌 줄은, 다른 공시에 같은 수량·가까운 날짜로 이름이 적힌 거래가 있으면 그 거래의 반복으로 봅니다.
+  [buys, sells].forEach(function (pool) {
+    var ks = Object.keys(pool);
+    ks.forEach(function (k) {
+      var e = pool[k] && pool[k].e; if (!e || !/이름 확인 필요/.test(e.w || '')) return;
+      var twin = ks.some(function (j) { var f = pool[j] && pool[j].e; return f && j !== k && !/이름 확인 필요/.test(f.w || '') && f.q === e.q && f.n !== e.n && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7; });
+      if (twin) delete pool[k];
+    });
+  });
   // 증여: 같은 날 주는 쪽(-) 줄이 있으면, 받는 쪽(+)만 있는 줄은 같은 증여의 다른 쪽이라 금액에서 뺍니다.
   var goDay = {};
   Object.keys(gifts).forEach(function (k) { if (gifts[k].co) goDay[gifts[k].e.d] = (goDay[gifts[k].e.d] || []).concat(k); });
@@ -904,7 +913,7 @@ var INST_RE = /(자산운용|투자운용|투자자문|운용\s*(주식회사|\(
 var INST_EN_RE = /(\bPLC\b|\bLimited\b|\bLtd\.?|\bL\.?L\.?C\.?|\bL\.?P\.?$|\bTrust\b|Investors?\b|Management|피엘씨|리미티드|엘엘씨|엘피$|트러스트|인베스터스|인베스트먼트|매니지먼트|펀드)/i;
 var BIZ_RE = /(Holdings?|Corporation|Corp\.?|Co\.,?\s*Ltd|Inc\.?$|홀딩스|코퍼레이션|컴퍼니|주식회사$)/i;
 var LEI_RE = /^[0-9A-Z]{18}[0-9]{2}$/;
-var INST_V = 3; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 4; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

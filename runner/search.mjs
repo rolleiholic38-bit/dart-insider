@@ -111,19 +111,20 @@ function buildIndex(ctx, meta, today) {
     } catch (e) { log('DART 고유번호표를 받지 못했어요', e.message); }
   }
   if (!meta.corp) return;
-  if (meta.listAt === today && meta.listOk && meta.list && meta.list.length) return;
+  if (meta.listAt === today && meta.listOk && meta.list && meta.list.length && meta.list[0].length >= 5) return;
   let nav = [];
   try { nav = naverList(); } catch (e) { log('네이버 시가총액 순위를 받지 못했어요', e.message); }
   let list;
   if (nav.length > 500) {
-    list = nav.filter(x => meta.corp[x.sc]).map(x => [x.sc, meta.corp[x.sc][0], x.name, x.mkt]);
+    list = nav.filter(x => meta.corp[x.sc]).map(x => [x.sc, meta.corp[x.sc][0], x.name, x.mkt, x.cap]); // cap: 억원
     meta.listOk = true;
   } else if (meta.list && meta.list.length && meta.listOk) {
     return; // 어제 목록을 그대로 씁니다
   } else {
     list = Object.keys(meta.corp).map(sc => [sc, meta.corp[sc][0], meta.corp[sc][1], '']);
   }
-  meta.list = list; meta.listAt = nav.length > 500 ? today : null; // 네이버 순위를 못 받았으면 다음 실행 때 다시 시도
+  meta.list = list; meta.listAt = nav.length > 500 ? today : null;
+  if (list[0]) log('시가총액 단위 확인', list[0][2], list[0][4]); // 네이버 순위를 못 받았으면 다음 실행 때 다시 시도
   log('검색 종목', list.length);
 }
 
@@ -442,7 +443,7 @@ export function exportSearch(site) {
   mkdirSync(dst, { recursive: true });
   if (existsSync(OUT)) cpSync(OUT, dst, { recursive: true });
   const have = new Set(existsSync(OUT) ? readdirSync(OUT).map(f => f.replace('.json', '')) : []);
-  const list = ((meta && meta.list) || []).filter(x => have.has(x[0])).map(x => [x[2], x[0], x[3], meta.built[x[1]] ? 1 : 0]);
+  const list = ((meta && meta.list) || []).filter(x => have.has(x[0])).map(x => [x[2], x[0], x[3], meta.built[x[1]] ? 1 : 0, x[4] || 0]);
   const ds = rj(path.join(DIR, 'desc.json'), {}), dout = {};
   Object.keys(ds).forEach(sc => { if (ds[sc][1]) dout[sc] = ds[sc][1]; });
   wj(path.join(dst, 'desc.json'), dout);

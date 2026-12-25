@@ -49,6 +49,16 @@ function debugItem(ctx, ymd, code) {
   const corp = ctx.store_('corp'), docs = ctx.store_('docs');
   const y = corp.get('yl:' + it.cc);
   console.log('debug yl', y && y.from, y && y.upto, y && y.l && y.l.length, 'ins', JSON.stringify(it.ins), JSON.stringify(it.ins2));
+  try {
+    const sc = (corp.get('c:' + it.cc) || {}).s || code, since = ctx.ymdShift_(ymd, -365);
+    const mk = G.sheetKeys('corp').filter(k => k.startsWith('m:' + sc + ':')).sort().pop(), m = mk ? corp.get(mk) : {};
+    const pk = G.sheetKeys('corp').filter(k => k.startsWith('px2:' + sc + ':')).sort().pop(), px = pk ? corp.get(pk) : null;
+    const ev = ctx.events_((y && y.l) || [], docs, ctx.priceFn_(px, m.price || null), false, true);
+    const o = { buy: 0, gift: 0, per: {} };
+    ev.list.forEach(e => { if (!e.d || e.d < since || e.c === 'R') return; if (e.c === 'B') { o.buy += e.amt || 0; o.per[e.w] = (o.per[e.w] || 0) + (e.amt || 0); } else o.gift += e.amt || 0; });
+    console.log('debug 1y', since, 'cap', m.cap, mk, 'buy', Math.round(o.buy), 'gift', Math.round(o.gift), 'per', JSON.stringify(o.per), 'done', ev.done, '/', ev.all);
+    ev.list.filter(e => e.d >= since && e.c !== 'R').slice(0, 30).forEach(e => console.log('debug ev', e.d, e.c, e.w, e.q, e.p, Math.round(e.amt || 0), e.src, e.n));
+  } catch (e) { console.log('debug 1y 오류', e.message); }
   ((y && y.l) || []).filter(x => !process.env.DEBUG_FROM || (x.d >= process.env.DEBUG_FROM && x.d <= ctx.ymdShift_(process.env.DEBUG_FROM, 365))).filter(x => { const d = docs.get('d:' + x.n) || {}; return (d.l || []).length || d.ratio; }).slice(0, 40).forEach(x => { const d = docs.get('d:' + x.n) || {}; console.log('debug row', x.n, x.d, x.k, x.f, ctx.isInst_(x.f), d.t, d.v, d.err || '', JSON.stringify(d.ratio || null), (d.l || []).slice(0, 12).map(l => l.c + ':' + l.r + ':' + l.d + ':' + l.w + ':' + l.q + '@' + l.p).join(' ')); });
 }
 

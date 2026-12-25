@@ -452,6 +452,19 @@ export function exportSearch(site) {
   const ds = rj(path.join(DIR, 'desc.json'), {}), dout = {};
   Object.keys(ds).forEach(sc => { if (ds[sc][1]) dout[sc] = ds[sc][1]; });
   wj(path.join(dst, 'desc.json'), dout);
+  // runner/debug.txt 종목: 고강도 계산에 쓰는 1년 합계를 찍어 봅니다(화면 계산과 같은 방식).
+  try {
+    const dbg = existsSync(new URL('./debug.txt', import.meta.url)) ? readFileSync(new URL('./debug.txt', import.meta.url), 'utf8') : '';
+    dbg.split(/\s+/).filter(Boolean).forEach(sc => {
+      const f = path.join(OUT, sc + '.json'); if (!existsSync(f)) return console.log('[검색 debug]', sc, '파일 없음');
+      const o = JSON.parse(readFileSync(f, 'utf8')), x = ((meta && meta.list) || []).find(y => y[0] === sc);
+      const t = d => Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)), y1 = t(o.ymd) - 365 * 86400000;
+      const one = { buy: 0, gift: 0 }, per = {};
+      (o.events || []).forEach(e => { if (!e.d || t(e.d) < y1) return; if (e.c === 'B') { one.buy += e.amt || 0; per[e.w] = (per[e.w] || 0) + (e.amt || 0); } else if (e.c === 'G') one.gift += e.amt || 0; });
+      console.log('[검색 debug]', sc, x && x[2], 'ymd', o.ymd, 'ready', o.ready, 'cap억', x && x[4], 'buy', Math.round(one.buy), 'gift', Math.round(one.gift), 'per', JSON.stringify(per));
+      (o.events || []).filter(e => e.d && t(e.d) >= y1 - 200 * 86400000 && e.c !== 'R').slice(0, 25).forEach(e => console.log('[검색 debug ev]', e.d, e.c, e.w, e.q, e.p, Math.round(e.amt || 0), e.est ? 'est' : '', e.src));
+    });
+  } catch (e) { console.log('[검색 debug] 오류', e.message); }
   ['066570', '005930'].forEach(sc => { const x = ((meta && meta.list) || []).find(y => y[0] === sc); console.log('[검색] 목록 확인', sc, x ? x[2] : '목록에 없음', have.has(sc) ? '파일 있음' : '파일 없음', dout[sc] ? '개요 있음' : '개요 없음'); });
   console.log('[검색] 기업개요 받은 종목', Object.keys(dout).length);
   wj(path.join(dst, 'list.json'), { at: meta && meta.at, total: ((meta && meta.list) || []).length, ready: list.filter(x => x[3]).length, list });

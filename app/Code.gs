@@ -230,6 +230,7 @@ function runRefresh_(ymd, budget) {
     updated: Utilities.formatDate(new Date(), CFG.TZ, 'yyyy-MM-dd HH:mm'),
     scanned: targets.length,
     items: items,
+    rv: INST_V, // 카드 계산 규칙 버전(바뀌면 지난 날짜도 다시 만듭니다)
     pending: (pendingDocs + pendingInfo + pendingIns) ? { docs: pendingDocs, info: pendingInfo, insider: pendingIns } : null,
     failed: targets.filter(function (x) { var d = docs.get('d:' + x.rcept_no); return d && d.err; }).length,
     failedList: targets.filter(function (x) { var d = docs.get('d:' + x.rcept_no); return d && d.err; }).map(function (x) {

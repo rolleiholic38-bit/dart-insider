@@ -110,14 +110,14 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       if (!codes.length && existsSync(path.join(HERE, 'debug.txt'))) codes = readFileSync(path.join(HERE, 'debug.txt'), 'utf8').split(/\s+/).filter(Boolean);
       for (const c of codes) { try { debugItem(ctx, ymd, c); } catch (e) { console.log('debug 오류', e.message); } }
     }
-    // 지난 평일 중 아직 안 만든 날짜(또는 덜 끝난 날짜)를 채웁니다. 최근 7일까지.
+    // 지난 평일 중 아직 안 만든 날짜, 덜 끝난 날짜, 예전 규칙으로 만든 날짜를 채웁니다. 최근 7일까지.
     if (!process.env.YMD) {
       const res = ctx.store_('result'), until = Math.min(Date.now() + 8 * 60000, T0 + (JOB_MIN - 10) * 60000);
       for (let i = 1; i <= 7 && Date.now() < until; i++) {
         const d = ctx.ymdShift_(ymd, -i), dow = new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6))).getUTCDay();
         if (dow === 0 || dow === 6) continue;
         let r = res.get('r:' + d);
-        if (r && !r.pending) continue;
+        if (r && !r.pending && r.rv === ctx.INST_V) continue; // 규칙이 바뀌었으면 지난 날짜도 새 규칙으로 다시 만듭니다
         try {
           do { r = ctx.refresh(d, Math.max(30000, Math.min(270000, until - Date.now()))); G.persist(); console.log(`지난 날짜 ${d}: ${r.items.length}건, 남은 작업 ${JSON.stringify(r.pending)}`); } while (r.pending && Date.now() < until);
         } catch (e) { console.log('지난 날짜 오류', d, e.message); break; }

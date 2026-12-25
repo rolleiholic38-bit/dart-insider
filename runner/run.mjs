@@ -105,7 +105,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   try {
     const { ymd, out } = runOnce(ctx, process.env.YMD);
     console.log(`done ${ymd}: ${out.items.length} items`);
-    if (process.env.DEBUG_CODE) { try { debugItem(ctx, ymd, process.env.DEBUG_CODE); } catch (e) { console.log('debug 오류', e.message); } }
+    { // DEBUG_CODE가 없으면 runner/debug.txt에 적힌 종목코드를 정기 실행에서도 찍어 봅니다.
+      let codes = process.env.DEBUG_CODE ? [process.env.DEBUG_CODE] : [];
+      if (!codes.length && existsSync(path.join(HERE, 'debug.txt'))) codes = readFileSync(path.join(HERE, 'debug.txt'), 'utf8').split(/\s+/).filter(Boolean);
+      for (const c of codes) { try { debugItem(ctx, ymd, c); } catch (e) { console.log('debug 오류', e.message); } }
+    }
     // 지난 평일 중 아직 안 만든 날짜(또는 덜 끝난 날짜)를 채웁니다. 최근 7일까지.
     if (!process.env.YMD) {
       const res = ctx.store_('result'), until = Math.min(Date.now() + 8 * 60000, T0 + (JOB_MIN - 10) * 60000);

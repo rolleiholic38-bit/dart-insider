@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v24';
+var APP_VERSION = '12-25 v25';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -392,21 +392,23 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
   var pxs = corp.get('px2:' + x.stock_code + ':' + ymd);
   var price = m.price || (pxs && pxs.length ? pxs[pxs.length - 1][1] : null) ||
     (m.cap && d.scale && d.scale.total ? Math.round(m.cap / d.scale.total) : null);
+  var pAt = priceFn_(pxs, price); // 단가 없는 거래는 공시일 종가로 추정
+  var pDay = pAt(ymd);
 
   // 이 공시의 금액
   var buy = 0, gift = 0, est = false, lines = [], inst = null;
   if (d.t !== 'plan') {
     (d.l || []).forEach(function (l) {
-      var p = l.p || price;
+      var p = l.p || pDay;
       lines.push({ r: l.r, d: l.d, w: l.w || '', q: l.q, p: l.p, amt: p ? Math.abs(l.q) * p : null });
     });
     // 한 공시 안에서도 증여는 주는 쪽·받는 쪽이 같이 나올 수 있어 일정 계산과 같은 방식으로 셉니다.
-    var one = events_([{ n: x.rcept_no, d: ymd, f: x.flr_nm, k: d.t }], docs, price, false, true);
+    var one = events_([{ n: x.rcept_no, d: ymd, f: x.flr_nm, k: d.t }], docs, pAt, false, true);
     buy = one.buy; gift = one.gift; est = one.est;
     var rr = one.list.filter(function (e) { return e.c === 'R'; });
     if (rr.length) inst = { w: rr[0].w, b: rr[0].b, a: rr[0].a, dq: rr[0].dq || null };
   } else {
-    var amtP = d.amt || ((d.q && (d.p || price)) ? d.q * (d.p || price) : null);
+    var amtP = d.amt || ((d.q && (d.p || pDay)) ? d.q * (d.p || pDay) : null);
     if (!d.amt && !d.p) est = true;
     if (d.c === 'B') buy = amtP || 0; else gift = amtP || 0;
   }
@@ -420,7 +422,7 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
   var since2 = ymdShift_(ymd, -CFG.SCHED_DAYS);
   var rows = yearRows_(cc, ymd, since2, corp, targets);
   if (rows) {
-    var ev = events_(rows, docs, price, false, true); // 기관 대량보유는 합계에서 뺍니다
+    var ev = events_(rows, docs, pAt, false, true); // 기관 대량보유는 합계에서 뺍니다
     var sum = function (from, to) {
       var o = { buy: 0, gift: 0, n: 0 };
       ev.list.forEach(function (e) {
@@ -505,7 +507,7 @@ function events_(rows, docs, price, withSell, instRatio) {
         else { slot.co = Math.max(slot.co, cnt[ck]); if (!slot.give) slot.give = lw; }
       } else slot.c = Math.max(slot.c, cnt[ck]);
       if (withSell) { slot.ns = slot.ns || []; if (slot.ns.indexOf(r.n) < 0) slot.ns.push(r.n); }
-      if (!slot.e) slot.e = { d: l.d || r.d, w: lw, q: q, p: l.p || null, src: KIND_LABEL[r.k] || '', n: r.n };
+      if (!slot.e) slot.e = { rd: r.d, d: l.d || r.d, w: lw, q: q, p: l.p || null, src: KIND_LABEL[r.k] || '', n: r.n };
       else {
         if (!slot.e.p && l.p) slot.e.p = l.p;
         if (r.k === 'own' && slot.e.src !== '소유보고') { slot.e.src = '소유보고'; slot.e.n = r.n; }
@@ -520,7 +522,7 @@ function events_(rows, docs, price, withSell, instRatio) {
   var list = [], buy = 0, gift = 0, sell = 0, est = false;
   [[buys, 'B'], [sells, 'S']].forEach(function (pc) {
     Object.keys(pc[0]).forEach(function (k) {
-      var b = pc[0][k], e = b.e, p = e.p || price;
+      var b = pc[0][k], e = b.e, p = e.p || (typeof price === 'function' ? price(e.rd) : price);
       if (!e.p) est = true;
       var amt = p ? b.c * e.q * p : null;
       if (pc[1] === 'B') buy += amt || 0; else sell += amt || 0;
@@ -530,7 +532,7 @@ function events_(rows, docs, price, withSell, instRatio) {
     });
   });
   Object.keys(gifts).forEach(function (k) {
-    var g = gifts[k], e = g.e, n = Math.max(g.ci, g.co), p = e.p || price;
+    var g = gifts[k], e = g.e, n = Math.max(g.ci, g.co), p = e.p || (typeof price === 'function' ? price(e.rd) : price);
     est = true;
     var amt = p ? n * e.q * p : null;
     gift += amt || 0;
@@ -547,6 +549,16 @@ function events_(rows, docs, price, withSell, instRatio) {
   list.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; });
   return { list: list, buy: buy, gift: gift, sell: sell, est: est, done: done, all: rows.filter(function (r) { return r.k !== 'plan'; }).length };
 }
+
+/** 그날(없으면 그 전 마지막 거래일) 종가. px = [[날짜, 종가], ...] 오름차순 */
+function closeOn_(px, ymd) {
+  if (!px || !px.length || !ymd) return null;
+  var lo = 0, hi = px.length - 1, ans = null;
+  while (lo <= hi) { var mid = (lo + hi) >> 1; if (px[mid][0] <= ymd) { ans = px[mid][1]; lo = mid + 1; } else hi = mid - 1; }
+  return ans;
+}
+/** 단가가 없는 거래의 추정가: 공시일 종가 → 없으면 주어진 값 */
+function priceFn_(px, fallback) { return function (d) { return closeOn_(px, d) || fallback; }; }
 
 function personKey_(s) {
   return String(s || '').replace(/\s+/g, '').replace(/주식회사|\(주\)|㈜/g, '').toLowerCase();
@@ -574,7 +586,8 @@ function buildSchedule_(cc, sc, ymd, corp, docs, targets, allowFetch) {
   var rows = yearRows_(cc, ymd, since, corp, targets);
   if (!rows) return { pending: true, corp: info.n || '' };
   var m = corp.get('m:' + sc + ':' + ymd) || {};
-  var ev = events_(rows, docs, m.price || null, false, true);
+  var px0 = sc ? corp.get('px2:' + sc + ':' + ymd) : null;
+  var ev = events_(rows, docs, priceFn_(px0, m.price || null), false, true);
   var months = {};
   ev.list.forEach(function (e) {
     var k = (e.d || '').slice(0, 6);
@@ -605,7 +618,8 @@ function buildSchedule_(cc, sc, ymd, corp, docs, targets, allowFetch) {
     var ends = String(d.per || '').match(/(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})\D*$/);
     var end = ends ? ends[1] + pad2_(ends[2]) + pad2_(ends[3]) : '';
     if (end && end < ymd) return;
-    plans.push({ d: r.d, c: d.c, typ: d.typ || '', q: d.q || null, per: d.per || '', who: (d.who && d.who.length ? d.who : [r.f]).slice(0, 4), n: r.n, amt: d.amt || (d.q && m.price ? d.q * m.price : null), est: !d.amt });
+    var pp = closeOn_(px0, r.d) || m.price;
+    plans.push({ d: r.d, c: d.c, typ: d.typ || '', q: d.q || null, per: d.per || '', who: (d.who && d.who.length ? d.who : [r.f]).slice(0, 4), n: r.n, amt: d.amt || (d.q && pp ? d.q * pp : null), est: !d.amt });
   });
   var px = sc ? corp.get('px2:' + sc + ':' + ymd) : null;
   if (!px && sc && allowFetch) {

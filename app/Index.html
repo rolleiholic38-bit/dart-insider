@@ -284,7 +284,7 @@ function card(it) {
     <div class="r">
       ${it.capAt ? `<span class="src">네이버 금융 ${esc(it.capAt)} 기준</span>` : ''}
       ${it.inst && !it.amount ? `<div class="amt" style="color:var(--mute);font-size:17px">기관 보유비율<br>${it.inst.b != null ? Number(it.inst.b).toFixed(2) + '% → ' : ''}${it.inst.a != null ? Number(it.inst.a).toFixed(2) + '%' : (it.inst.dq ? (it.inst.dq > 0 ? '+' : '') + sh(it.inst.dq) : '')}` : `<div class="amt ${isGift ? 'g' : ''}">${it.amount ? won(it.amount) : '금액 확인'}`}${it.fund && it.fund.loan ? ` <span class="loan">(차입금 ${won(it.fund.loan)})</span>` : ''}</div>
-      ${it.fund && it.fund.loan ? `<span class="kv" style="color:var(--loan)">취득자금 ${won(it.fund.total || (it.fund.own + it.fund.loan + it.fund.other))} 중 차입 ${it.fund.total ? Math.round(it.fund.loan / it.fund.total * 100) + '%' : ''}${it.fund.lenders && it.fund.lenders.length ? ' · ' + esc(it.fund.lenders.join(', ')) : ''}</span>` : ''}${it.est && it.amount ? '<span class="kv est">(추정: 현재가 기준)</span>' : ''}
+      ${it.fund && it.fund.loan ? `<span class="kv" style="color:var(--loan)">취득자금 ${won(it.fund.total || (it.fund.own + it.fund.loan + it.fund.other))} 중 차입 ${it.fund.total ? Math.round(it.fund.loan / it.fund.total * 100) + '%' : ''}${it.fund.lenders && it.fund.lenders.length ? ' · ' + esc(it.fund.lenders.join(', ')) : ''}</span>` : ''}${it.est && it.amount ? '<span class="kv est">(추정: 공시일 종가 기준)</span>' : ''}
       <span class="kv">당일 시총 <b>${won(it.cap)}</b></span>
       <span class="ratio">시총 대비 <b>${pct(it.ratio)}</b></span>
       <span class="kv"><b>${esc(it.sector || '-')}</b></span>
@@ -356,7 +356,7 @@ function render() {
   const pp = data.partial;
   if (pp) parts.push(`<span class="est">남은 작업 ${(pp.docs || 0) + (pp.info || 0) + (pp.insider || 0)}건, 다음 갱신 때 이어서 읽어요</span>`);
   if (data.failed) parts.push(`<a href="#" id="failLink" class="est" style="text-decoration:underline">원문 실패 ${data.failed}건 보기</a>`);
-  parts.push('(추정)은 단가가 없어 현재가로 계산한 금액');
+  parts.push('(추정)은 단가가 없어 공시일 종가로 계산한 금액');
   if (info && info.ver) parts.push('앱 ' + esc(info.ver));
   $('stat').innerHTML = parts.join(' · ');
 }
@@ -438,7 +438,7 @@ async function openSch(cc, nm) {
     $('schB').innerHTML = `<div class="kv">최근 2년 매수 <b>${won(s.buy)}</b> · 증여 <b>${won(s.gift)}</b>${s.cap ? ` · 당일 시총 <b>${won(s.cap)}</b> 대비 <b>${pct((s.buy + s.gift) / s.cap * 100)}</b>` : ''}${s.done < s.all ? ` <span class="est">(공시 ${s.done}/${s.all}건 읽음)</span>` : ''}</div>
       ${s.trN ? `<div class="kv">자사주 취득결정·신탁계약 <b style="color:var(--tr)">${s.trN}건</b>${s.tr ? ' · <b>' + won(s.tr) + '</b>' : ''}</div>` : ''}
       ${planBox(s.plans)}
-      <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="border:1.5px solid var(--gift)"></i>계획(거래 전)</span><span>* 현재가로 추정</span></div>
+      <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="border:1.5px solid var(--gift)"></i>계획(거래 전)</span><span>* 공시일 종가로 추정</span></div>
       <div class="pxw"><div class="pxh"><span>2년 주가(종가)와 월별 매수·증여·자사주 금액</span><span id="pxlast"></span></div><svg id="pxsvg" role="img" aria-label="2년 주가 그래프와 월별 매수·증여 막대"></svg></div>
       ${s.prices && s.prices.length > 1 ? '' : '<div class="msg">주가를 불러오지 못해 막대만 보여요.</div>'}
       ${s.events.length ? `<table><thead><tr><th>날짜</th><th>누가</th><th>내용</th><th style="text-align:end">금액</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="msg">최근 2년 동안 매수·증여 기록이 없어요.</div>'}
@@ -624,7 +624,7 @@ async function openStock(sc, nm) {
     ${wait}
     ${s.trN ? `<div class="kv">자사주 취득결정·신탁계약 <b style="color:var(--tr)">${s.trN}건</b>${s.tr ? ' · <b>' + won(s.tr) + '</b>' : ''}</div>` : ''}
     ${planBox(s.plans)}
-    <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:#2f6fde"></i>매도</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span>* 현재가로 추정</span></div>
+    <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:#2f6fde"></i>매도</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span>* 공시일 종가로 추정</span></div>
     <div class="pxw"><div class="pxh"><span>3년 주가(종가)와 월별 내부자 거래 금액</span><span id="pxlast"></span></div><svg id="pxsvg" role="img" aria-label="3년 주가 그래프와 월별 매수·매도·증여 막대"></svg></div>
     ${s.prices && s.prices.length > 1 ? '' : '<div class="msg">주가를 아직 받지 못해 막대만 보여요.</div>'}
     ${s.events.length ? `<table><thead><tr><th>날짜</th><th>누가</th><th>내용</th><th style="text-align:end">금액</th></tr></thead><tbody>${rows}</tbody></table>` : `<div class="msg">${s.ready ? '최근 3년 동안 내부자 매수·매도·증여 기록이 없어요.' : ''}</div>`}
@@ -654,10 +654,10 @@ async function sectorSearch() {
   const total = Object.keys(sDesc).length;
   $('schB').innerHTML = `<div class="kv">기업개요에 "${esc(raw)}"가 들어 있는 종목 <b>${hits.length}개</b> · 시가총액 큰 순</div>
     <div id="bk"></div>
-    <div class="msg">타임라인으로 겹쳐 볼 종목을 고르고 <b>저장</b>을 누르면 담아 둬요. 다른 낱말로 또 찾아 더 담은 뒤 <b>타임라인 보기</b>를 누르세요(모두 합쳐 20개까지).</div>
-    <div class="sres">${hits.slice(0, 200).map(x => `<div class="it"><input type="checkbox" id="ck${esc(x[1])}" data-sc="${esc(x[1])}" data-nm="${esc(x[0])}"${basket().some(b => b[0] === x[1]) ? ' checked' : ''}><label for="ck${esc(x[1])}"><b>${esc(x[0])}</b> <span class="sub">${esc(x[1])} · ${esc(x[2] || '')}${x[3] ? '' : ' · 내부자 자료 모으는 중'}</span><br><span class="sub">${snip(sDesc[x[1]])}</span></label><button data-open="${esc(x[1])}" data-nm="${esc(x[0])}">상세</button></div>`).join('')}</div>
+    <div class="msg">타임라인으로 겹쳐 볼 종목을 고르고 <b>저장</b>을 누르면 담아 둬요. 다른 낱말로 또 찾아 더 담은 뒤 <b>타임라인 보기</b>를 누르세요(모두 합쳐 60개까지).</div>
+    <div class="sres">${hits.slice(0, 500).map(x => `<div class="it"><input type="checkbox" id="ck${esc(x[1])}" data-sc="${esc(x[1])}" data-nm="${esc(x[0])}"${basket().some(b => b[0] === x[1]) ? ' checked' : ''}><label for="ck${esc(x[1])}"><b>${esc(x[0])}</b> <span class="sub">${esc(x[1])} · ${esc(x[2] || '')}${x[3] ? '' : ' · 내부자 자료 모으는 중'}</span><br><span class="sub">${snip(sDesc[x[1]])}</span></label><button data-open="${esc(x[1])}" data-nm="${esc(x[0])}">상세</button></div>`).join('')}</div>
     <div class="tlbar"><span class="sub" id="tlcnt"></span><button id="tlsave">저장</button><button class="pri" id="tlgo">타임라인 보기</button></div>
-    ${hits.length > 200 ? '<div class="msg">앞의 200개만 보여요. 낱말을 하나 더 띄어 넣으면 모두 들어간 종목만 남아요.</div>' : ''}
+    ${hits.length > 500 ? '<div class="msg">앞의 500개만 보여요. 낱말을 하나 더 띄어 넣으면 모두 들어간 종목만 남아요.</div>' : ''}
     <div class="msg">상세를 누르면 3년 주가·내부자 거래가 열려요. 기업개요는 네이버 증권 종목분석에서 받아요${sIdx.total && total < sIdx.total ? ` (지금 ${total}/${sIdx.total}종목 받음)` : ''}.</div>`;
   drawBk();
 }
@@ -671,13 +671,13 @@ $('schB').addEventListener('click', ev => {
 $('schB').addEventListener('change', ev => {
   if (!ev.target.matches('.sres input')) return;
   const n = new Set([...basket().map(b => b[0]), ...[...document.querySelectorAll('.sres input:checked')].map(c => c.dataset.sc)]).size;
-  if (ev.target.checked && n > 20) { ev.target.checked = false; $('tlcnt').textContent = '20개까지 담을 수 있어요'; return; }
+  if (ev.target.checked && n > 60) { ev.target.checked = false; $('tlcnt').textContent = '60개까지 담을 수 있어요'; return; }
   if (!ev.target.checked) { setBasket(basket().filter(b => b[0] !== ev.target.dataset.sc)); drawBk(); }
   $('tlcnt').textContent = '';
 });
 /* 담아 둔 종목(이 휴대폰에 저장) */
 const basket = () => { try { return JSON.parse(localStorage.getItem('tlBasket') || '[]'); } catch (e) { return []; } };
-const setBasket = b => { try { localStorage.setItem('tlBasket', JSON.stringify(b.slice(0, 20))); } catch (e) {} };
+const setBasket = b => { try { localStorage.setItem('tlBasket', JSON.stringify(b.slice(0, 60))); } catch (e) {} };
 function saveChecks() {
   const b = basket(), have = new Set(b.map(x => x[0]));
   document.querySelectorAll('.sres input:checked').forEach(c => { if (!have.has(c.dataset.sc)) { b.push([c.dataset.sc, c.dataset.nm]); have.add(c.dataset.sc); } });

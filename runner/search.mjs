@@ -387,7 +387,7 @@ export function buildOut(ctx, x, today) {
   const rows = co && co.rows ? co.rows.filter(r => r.d >= since && r.d <= today) : [];
   const docs = { get: k => (co && co.docs[k.slice(2)]) || null };
   const last = px.length ? px[px.length - 1][1] : null;
-  const ev = co && co.rows ? ctx.events_(rows, docs, last, true, true) : { list: [], buy: 0, sell: 0, gift: 0, done: 0, all: 0 };
+  const ev = co && co.rows ? ctx.events_(rows, docs, ctx.priceFn_(px, last), true, true) : { list: [], buy: 0, sell: 0, gift: 0, done: 0, all: 0 };
   // 차입금: 취득자금 조성내역이 있는 공시마다, 그 공시에 나온 첫 매수 한 건에 붙입니다.
   const used = {};
   let loan = 0;
@@ -412,7 +412,7 @@ export function buildOut(ctx, x, today) {
     const end = m ? m[1] + m[2].padStart(2, '0') + m[3].padStart(2, '0') : '';
     if (end && end < today) return;
     if (!end && r.d < ctx.ymdShift_(today, -60)) return;
-    plans.push({ d: r.d, c: d.c, typ: d.typ, q: d.q, per: d.per, who: d.who && d.who.length ? d.who : [r.f], n: r.n, amt: d.amt || (d.q && last ? d.q * last : null), est: !d.amt });
+    plans.push({ d: r.d, c: d.c, typ: d.typ, q: d.q, per: d.per, who: d.who && d.who.length ? d.who : [r.f], n: r.n, amt: d.amt || (d.q && (ctx.closeOn_(px, r.d) || last) ? d.q * (ctx.closeOn_(px, r.d) || last) : null), est: !d.amt });
   });
   const months = {}, ml = [];
   trs.forEach(e => { const k = e.d.slice(0, 6); const o = months[k] || (months[k] = { buy: 0, sell: 0, gift: 0 }); o.tr = (o.tr || 0) + (e.amt || 0); o.trn = (o.trn || 0) + 1; });

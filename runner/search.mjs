@@ -81,6 +81,11 @@ export function searchStep(ctx, deadline) {
     // 주가만 받아 두고 결과 파일을 아직 못 만든 종목도 채웁니다.
     if (!existsSync(path.join(OUT, x[0] + '.json')) && existsSync(path.join(PX, x[0] + '.json'))) changed.add(x[0]);
   });
+  // 기관 판단 규칙이 바뀌면 만들어 둔 종목 결과를 모두 다시 만듭니다(원문은 다시 받지 않음).
+  if (meta.instV !== ctx.INST_V) {
+    (meta.list || []).forEach(x => { if (meta.built[x[1]]) changed.add(x[0]); });
+    meta.instV = ctx.INST_V;
+  }
   for (const sc of changed) {
     const x = byCode[sc]; if (!x) continue;
     try { wj(path.join(OUT, sc + '.json'), buildOut(ctx, x, today)); } catch (e) { log('결과 파일 오류', sc, e.message); }

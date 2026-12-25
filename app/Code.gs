@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v30';
+var APP_VERSION = '12-25 v31';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -874,7 +874,18 @@ function ratio_(tables) {
 
 /** 자산운용사·연기금·외국계 운용사 같은 기관 보고자 */
 var INST_RE = /(자산운용|투자운용|투자자문|운용\s*(주식회사|\(주\))?$|연금|공제회|기금|투자신탁|증권(주식회사|\(주\))?$|보험|은행|Asset|Invest(ment)?s?\s*Manage|Advis[oe]rs?|Fund|Securities|Bank|Pension|Capital\s*(Research|Group|Manage)|BlackRock|Vanguard|Fidelity|Morgan\s*Stanley|JP\s*Morgan|Goldman|Norges|\bGIC\b|GIC\s*Private|Temasek|Wellington|T\.?\s*Rowe|Invesco|State\s*Street|Schroder|Templeton|Dimensional|First\s*Eagle|Lazard|Allianz|Amundi|\bUBS\b|Nomura|Citi(group|bank))/i;
-function isInst_(name) { return INST_RE.test(String(name || '')); }
+// 영문·음역 법인명(PLC, Limited, LLC, LP, Trust, Investors …)은 운용사·펀드로 봅니다. 다만 Holdings·Corporation처럼 사업회사로 보이는 이름은 뺍니다.
+// LEI(법인식별기호, 영문·숫자 20자리)가 보고자 이름 자리에 오면 기관으로 봅니다.
+var INST_EN_RE = /(\bPLC\b|\bLimited\b|\bLtd\.?|\bL\.?L\.?C\.?|\bL\.?P\.?$|\bTrust\b|Investors?\b|Management|피엘씨|리미티드|엘엘씨|엘피$|트러스트|인베스터스|인베스트먼트|매니지먼트|펀드)/i;
+var BIZ_RE = /(Holdings?|Corporation|Corp\.?|Co\.,?\s*Ltd|Inc\.?$|홀딩스|코퍼레이션|컴퍼니|주식회사$)/i;
+var LEI_RE = /^[0-9A-Z]{18}[0-9]{2}$/;
+var INST_V = 2;
+function isInst_(name) {
+  var s = String(name || '').trim();
+  if (!s) return false;
+  if (INST_RE.test(s) || LEI_RE.test(s.replace(/\s/g, ''))) return true;
+  return INST_EN_RE.test(s) && !BIZ_RE.test(s);
+}
 
 /**
  * 숫자 목록에서 변동전 ± 증감 = 변동후 가 되는 세 수를 찾습니다(가까운 것부터).

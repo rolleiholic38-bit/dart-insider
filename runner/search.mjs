@@ -462,7 +462,10 @@ export function exportSearch(site) {
       const one = { buy: 0, gift: 0 }, per = {};
       (o.events || []).forEach(e => { if (!e.d || t(e.d) < y1) return; if (e.c === 'B') { one.buy += e.amt || 0; per[e.w] = (per[e.w] || 0) + (e.amt || 0); } else if (e.c === 'G') one.gift += e.amt || 0; });
       console.log('[검색 debug]', sc, x && x[2], 'ymd', o.ymd, 'ready', o.ready, 'cap억', x && x[4], 'buy', Math.round(one.buy), 'gift', Math.round(one.gift), 'per', JSON.stringify(per));
-      (o.events || []).filter(e => e.d && t(e.d) >= y1 - 200 * 86400000 && e.c !== 'R').slice(0, 25).forEach(e => console.log('[검색 debug ev]', e.d, e.c, e.w, e.q, e.p, Math.round(e.amt || 0), e.est ? 'est' : '', e.src));
+      (o.events || []).filter(e => e.d && (e.c === 'G' || t(e.d) >= y1 - 200 * 86400000) && e.c !== 'R').slice(0, 40).forEach(e => console.log('[검색 debug ev]', e.d, e.c, e.w, e.q, e.p, Math.round(e.amt || 0), e.est ? 'est' : '', e.src, e.n));
+      const px = o.prices || [], close = d => { let v = null; for (const p of px) { if (p[0] <= d) v = p; else break; } return v; };
+      const last = px[px.length - 1];
+      console.log('[검색 debug px]', sc, 'last', JSON.stringify(last), 'shares≈', last && x && x[4] ? Math.round(x[4] * 1e8 / last[1]) : null, (o.events || []).filter(e => e.c === 'G').map(e => e.d + ':' + JSON.stringify(close(e.d))).join(' '));
     });
   } catch (e) { console.log('[검색 debug] 오류', e.message); }
   ['066570', '005930'].forEach(sc => { const x = ((meta && meta.list) || []).find(y => y[0] === sc); console.log('[검색] 목록 확인', sc, x ? x[2] : '목록에 없음', have.has(sc) ? '파일 있음' : '파일 없음', dout[sc] ? '개요 있음' : '개요 없음'); });

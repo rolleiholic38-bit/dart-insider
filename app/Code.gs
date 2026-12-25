@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v34';
+var APP_VERSION = '12-26 v35';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -436,11 +436,11 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
     var ev = events_(rows, docs, pAt, false, true); // 기관 대량보유는 합계에서 뺍니다
     var shares = (d.scale && d.scale.total) || (m.cap && pDay ? m.cap / pDay : null);
     var sum = function (from, to) {
-      var o = { buy: 0, gift: 0, n: 0, top: 0, topW: '', giftPct: shares ? 0 : null }, per = {};
+      var o = { buy: 0, gift: 0, n: 0, top: 0, topW: '', giftPct: shares ? 0 : null, buyPct: shares ? 0 : null }, per = {};
       ev.list.forEach(function (e) {
         if (!e.d || e.d < from || e.d >= to || e.c === 'R') return;
         o.n++;
-        if (e.c === 'B') { o.buy += e.amt || 0; var k = personKey_(e.w); per[k] = (per[k] || 0) + (e.amt || 0); if (per[k] > o.top) { o.top = per[k]; o.topW = e.w; } }
+        if (e.c === 'B') { o.buy += e.amt || 0; if (shares && e.q) o.buyPct += e.q / shares * 100; var k = personKey_(e.w); per[k] = (per[k] || 0) + (e.amt || 0); if (per[k] > o.top) { o.top = per[k]; o.topW = e.w; } }
         else {
           o.gift += e.amt || 0;
           // 증여 비율은 증여한 날의 시총(그날 종가 × 주식 수)으로: 금액 ÷ 그날 시총 = 주식 수 ÷ 전체 주식 수
@@ -451,7 +451,7 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
       return o;
     };
     var a1 = sum(since, '99999999'), a2 = sum(since2, since);
-    ins = { buy: a1.buy, gift: a1.gift, total: a1.total, est: ev.est, done: ev.done, all: ev.all, n: a1.n, top: a1.top, topW: a1.topW, giftPct: a1.giftPct };
+    ins = { buy: a1.buy, gift: a1.gift, total: a1.total, est: ev.est, done: ev.done, all: ev.all, n: a1.n, top: a1.top, topW: a1.topW, giftPct: a1.giftPct, buyPct: a1.buyPct };
     ins2 = { buy: a2.buy, gift: a2.gift, total: a2.total, n: a2.n, from: since2, to: ymdShift_(since, -1) };
   }
 
@@ -919,7 +919,7 @@ var INST_RE = /(자산운용|투자운용|투자자문|운용\s*(주식회사|\(
 var INST_EN_RE = /(\bPLC\b|\bLimited\b|\bLtd\.?|\bL\.?L\.?C\.?|\bL\.?P\.?$|\bTrust\b|Investors?\b|Management|피엘씨|리미티드|엘엘씨|엘피$|트러스트|인베스터스|인베스트먼트|매니지먼트|펀드)/i;
 var BIZ_RE = /(Holdings?|Corporation|Corp\.?|Co\.,?\s*Ltd|Inc\.?$|홀딩스|코퍼레이션|컴퍼니|주식회사$)/i;
 var LEI_RE = /^[0-9A-Z]{18}[0-9]{2}$/;
-var INST_V = 4; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 5; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

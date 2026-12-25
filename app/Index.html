@@ -223,7 +223,9 @@ function hiWhy(o, cap) {
   // 증여는 증여한 날의 시총 기준 비율(giftPct)을 씁니다. 없으면 지금 시총으로 나눈 값.
   const gp = o.gift ? (o.giftPct != null ? o.giftPct : cap ? o.gift / cap * 100 : 0) : 0;
   if (cap && gp >= (cap >= 1e12 ? 3 : 5)) why.push(`1년 증여 당시 시총의 ${gp.toFixed(1)}%`);
-  if (cap && o.buy && o.buy / cap * 100 >= (cap < 3e10 ? 5 : cap < 5e10 ? 4 : 3)) why.push(`1년 매수 시총의 ${(o.buy / cap * 100).toFixed(1)}%`);
+  // 매수도 산 날의 시총 기준(산 주식 수 ÷ 전체 주식 수의 합). 기준 비율의 구간(300억·500억)은 지금 시총으로 고릅니다.
+  const bp = o.buy ? (o.buyPct != null ? o.buyPct : cap ? o.buy / cap * 100 : 0) : 0;
+  if (cap && bp >= (cap < 3e10 ? 5 : cap < 5e10 ? 4 : 3)) why.push(`1년 매수 당시 시총의 ${bp.toFixed(1)}%`);
   if (o.top >= 2e9) why.push(`${o.topW || '한 사람'} 1년 매수 ${won(o.top)}`);
   return why;
 }
@@ -792,27 +794,44 @@ async function openTimeline(picks, word) {
   const ymd = outs.reduce((m, o) => (o && o.ymd > m ? o.ymd : m), '');
   if (!ymd) { $('schB').innerHTML = '<div class="msg">고른 종목의 자료를 아직 만들지 못했어요.</div>'; return; }
   const t = d => Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8));
-  const tb = t(ymd) + 86400000, ta = tb - 731 * 86400000;
   const rows = picks.map((p, i) => {
     const o = outs[i];
-    const ev = o ? o.events.filter(e => (e.c === 'B' || e.c === 'G' || e.c === 'T') && e.d && t(e.d) >= ta) : [];
+    const ev = o ? o.events.filter(e => (e.c === 'B' || e.c === 'G' || e.c === 'T') && e.d) : [];
     const pl = o && o.plans ? o.plans : [];
     // 고강도: 최근 1년 매수·증여 합계와 사람별 매수
     const li = sIdx && sIdx.list.find(x => x[1] === p[0]);
     const lastPx = o && o.prices && o.prices.length ? o.prices[o.prices.length - 1][1] : null;
     const shares = li && li[4] && lastPx ? li[4] * 1e8 / lastPx : null; // 주식 수 ≈ 지금 시총 ÷ 마지막 종가
-    const y1 = t(ymd) - 365 * 86400000, one = { buy: 0, gift: 0, top: 0, topW: '', giftPct: shares ? 0 : null }, per = {};
-    ev.forEach(e => { if (t(e.d) < y1) return; if (e.c === 'B') { one.buy += e.amt || 0; per[e.w] = (per[e.w] || 0) + (e.amt || 0); if (per[e.w] > one.top) { one.top = per[e.w]; one.topW = e.w; } } else if (e.c === 'G') { one.gift += e.amt || 0; if (shares && e.q) one.giftPct += e.q / shares * 100; } });
+    const y1 = t(ymd) - 365 * 86400000, one = { buy: 0, gift: 0, top: 0, topW: '', giftPct: shares ? 0 : null, buyPct: shares ? 0 : null }, per = {};
+    ev.forEach(e => { if (t(e.d) < y1) return; if (e.c === 'B') { one.buy += e.amt || 0; if (shares && e.q) one.buyPct += e.q / shares * 100; per[e.w] = (per[e.w] || 0) + (e.amt || 0); if (per[e.w] > one.top) { one.top = per[e.w]; one.topW = e.w; } } else if (e.c === 'G') { one.gift += e.amt || 0; if (shares && e.q) one.giftPct += e.q / shares * 100; } });
     const why = hiWhy(one, li && li[4] ? li[4] * 1e8 : null);
-    return { sc: p[0], nm: p[1], ready: o && o.ready, ev, pl, ok: !!o, why };
+    return { sc: p[0], nm: p[1], ready: o && o.ready, all: ev, ev, pl, ok: !!o, why };
   });
-  const maxAmt = Math.max(1, ...rows.flatMap(r => r.ev.map(e => e.amt || 0)));
-  tlData = { rows, ta, tb, maxAmt, t, ymd };
-  $('schB').innerHTML = `${sqBox('')}<div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="border:1.5px solid var(--gift)"></i>계획</span><span>막대 높이는 금액 크기</span></div>
+  const dmin = rows.reduce((m, r) => r.all.reduce((x, e) => (e.d < x ? e.d : x), m), ymd);
+  tlData = { rows, t, ymd, dmin };
+  const iso = d => d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6, 8);
+  $('schB').innerHTML = `${sqBox('')}<div class="tlctl" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0">
+      <label>기간 <select id="tlLen"><option value="1">1년</option><option value="2">2년</option></select></label>
+      <label>시작 <input type="date" id="tlFrom" min="${iso(String(+ymd.slice(0, 4) - 3) + ymd.slice(4))}" max="${iso(ymd)}"></label>
+      <button type="button" id="tlNow" class="chip">최근으로</button>
+    </div><div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="border:1.5px solid var(--gift)"></i>계획</span><span>막대 높이는 금액 크기</span></div>
     <svg id="tlsvg" role="img" aria-label="종목별 내부자 거래 타임라인"></svg>
     <div class="msg">담은 종목은 이 휴대폰에 저장돼요. 섹터검색 칸을 비우고 검색을 누르면 이 타임라인을 다시 열어요. 막대를 누르면 내용이 아래에 떠요. 누른 날짜에 세로선이 그어져 다른 종목과 겹치는지 볼 수 있어요. 기관 보유비율 변화와 매도는 넣지 않았어요.</div>
     <div id="tlpop"></div>`;
-  drawTl(null);
+  const setWin = () => {
+    const yrs = +$('tlLen').value, len = (yrs === 2 ? 731 : 366) * 86400000, f = $('tlFrom').value;
+    let ta, tb;
+    if (f) { ta = t(f.replace(/-/g, '')); tb = Math.min(ta + len, t(ymd) + 86400000); }
+    else { tb = t(ymd) + 86400000; ta = tb - len; }
+    tlData.ta = ta; tlData.tb = tb;
+    tlData.rows.forEach(r => { r.ev = r.all.filter(e => { const x = t(e.d); return x >= ta && x < tb; }); });
+    tlData.maxAmt = Math.max(1, ...tlData.rows.flatMap(r => r.ev.map(e => e.amt || 0)));
+    $('tlpop').innerHTML = '';
+    drawTl(null);
+  };
+  $('tlLen').onchange = setWin; $('tlFrom').onchange = setWin;
+  $('tlNow').onclick = () => { $('tlFrom').value = ''; setWin(); };
+  setWin();
   if (tlRo) tlRo.disconnect();
   tlRo = new ResizeObserver(() => drawTl(tlData.sel)); tlRo.observe($('tlsvg'));
 }
@@ -840,7 +859,7 @@ function drawTl(sel) {
     g += `<line x1="${L}" x2="${W - R}" y1="${base}" y2="${base}" style="stroke:var(--line)"/>`;
     r.pl.forEach((p, k) => {
       const ds = [...String(p.per || '').matchAll(/(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})/g)].map(m => m[1] + m[2].padStart(2, '0') + m[3].padStart(2, '0'));
-      const a = ds[0] || p.d; if (!a || t(a) > tb) return;
+      const a = ds[0] || p.d; if (!a || t(a) > tb || t(ds[ds.length - 1] || a) < ta) return;
       const x0 = X(Math.max(ta, t(a))), x1 = Math.min(W - R, Math.max(x0 + 5, X(t(ds[ds.length - 1] || a))));
       g += `<rect data-r="${i}" data-p="${k}" x="${x0.toFixed(1)}" y="${base - 14}" width="${(x1 - x0).toFixed(1)}" height="14" rx="2" style="fill:transparent;stroke:${p.c === 'G' ? 'var(--gift)' : 'var(--acc)'};stroke-width:1.5;cursor:pointer"/>`;
     });

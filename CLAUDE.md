@@ -46,3 +46,6 @@
 - 종목설명(`pf7:` 캐시): 와이즈리포트 cF1001(encparam)로 26~28년(E) 매출·영업이익과 연도별 PER·PBR, 네이버 메인 `_per/_pbr` 현재값, 리포트는 `m.stock.naver.com/api/research/stock/{코드}`(최근 6개, endUrl 링크). 옛 finance.naver.com/research 목록은 새 화면이라 못 읽음.
 - 텔레그램 "소중한 추억"은 읽을 방법이 없음. 원하면 봇에 전달하는 방식만 가능.
 - 수동 실행 입력: search_min(검색 자료 모으기 분), ymd(다시 만들 날짜). runner/priority.txt에 종목코드를 넣으면 검색 자료를 먼저 읽음.
+
+## 12-25 v26
+- 헤더 날짜 칸: 네이티브 `<input type=date>` 글자는 투명하게 두고 그 위에 `#dayL` 겹침 글자로 "2026. 12. 22. (화)"처럼 요일까지 보여 줌(`dayLbl()`, load·input 때 갱신).

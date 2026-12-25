@@ -19,7 +19,10 @@ header .qw{flex:1 1 38%}
 .bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 button,select,input{font:inherit;font-size:16px;border-radius:10px;border:1px solid var(--line);min-height:44px;padding:0 12px;background:var(--card);color:var(--ink)}
 header button,header input{background:#18306a;color:#fff;border-color:#2c4a90}
-header input[type=date]{flex:1 1 120px}
+header .dw{position:relative;flex:1 1 120px;display:flex}
+header .dw input{flex:1;width:100%;color:transparent}
+header .dw input::-webkit-datetime-edit{opacity:0}
+header .dw span{position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;color:#fff;font-size:14px;white-space:nowrap}
 .qw{position:relative;flex:1 1 150px}
 .qw input{width:100%}
 .qs{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);max-height:60vh;overflow:auto;z-index:10}
@@ -120,7 +123,7 @@ td a{color:inherit}
   <h1>내부자 매수·증여 공시 <span id="ver" style="font-size:12px;font-weight:400;opacity:.75"></span></h1>
   <div class="bar">
     <button id="prev" aria-label="전날">◀</button>
-    <input id="day" type="date" aria-label="날짜">
+    <span class="dw"><input id="day" type="date" aria-label="날짜"><span id="dayL" aria-hidden="true"></span></span>
     <button id="next" aria-label="다음날">▶</button>
     <button id="go" class="pri">새로고침</button>
     <div class="qw" id="qw" hidden><input id="q" type="search" placeholder="종목검색" autocomplete="off" aria-label="종목검색" enterkeyhint="search"><div id="qs" class="qs" role="listbox" hidden></div></div>
@@ -208,6 +211,7 @@ const pct = r => r == null ? '-' : (r >= 1 ? r.toFixed(2) : r >= 0.01 ? r.toFixe
 const d8 = s => s ? s.slice(4, 6) + '/' + s.slice(6, 8) : '';
 const toIn = y => y.slice(0, 4) + '-' + y.slice(4, 6) + '-' + y.slice(6, 8);
 const fromIn = v => v.replace(/-/g, '');
+const dayLbl = () => { const v = fromIn($('day').value); $('dayL').textContent = v.length === 8 ? `${v.slice(0, 4)}. ${v.slice(4, 6)}. ${v.slice(6, 8)}. (${'일월화수목금토'[new Date(+v.slice(0, 4), +v.slice(4, 6) - 1, +v.slice(6, 8)).getDay()]})` : ''; };
 const localYmd = (d = new Date()) => d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
 
 // 같은 변동사유의 줄을 하나로: "장내매수 8,000주 · 11/01~11/20 · 평균 @12,000"
@@ -362,6 +366,7 @@ function render() {
 }
 
 async function load(refresh) {
+  dayLbl();
   const ymd = fromIn($('day').value);
   if (!info || !info.hasKey) { $('stat').textContent = 'OpenDART 인증키를 먼저 넣어 주세요.'; openDlg(); return; }
   try {
@@ -413,6 +418,7 @@ const shift = n => { const v = fromIn($('day').value); const d = new Date(+v.sli
 $('prev').onclick = () => shift(-1);
 $('next').onclick = () => shift(1);
 $('day').onchange = () => load(false);
+$('day').oninput = dayLbl;
 $('sort').onchange = render;
 document.querySelectorAll('.chip').forEach(b => b.onclick = () => {
   filt = b.dataset.f;
@@ -823,7 +829,7 @@ const DEMO = {
 (async () => {
   if (!GAS && !STATIC) $('demo').hidden = false;
   if (STATIC) $('set').hidden = true;
-  $('day').value = toIn(localYmd());
+  $('day').value = toIn(localYmd()); dayLbl();
   try { info = await call('appInfo'); if (info && info.today) $('day').value = toIn(info.today); $('ver').textContent = info && info.ver ? '앱 ' + info.ver : '앱 버전 확인 안 됨(예전 코드)'; }
   catch (e) { $('stat').textContent = '오류: ' + (e && e.message || e); return; }
   load(false);

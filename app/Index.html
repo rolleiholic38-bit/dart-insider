@@ -653,22 +653,41 @@ async function sectorSearch() {
   };
   const total = Object.keys(sDesc).length;
   $('schB').innerHTML = `<div class="kv">기업개요에 "${esc(raw)}"가 들어 있는 종목 <b>${hits.length}개</b> · 시가총액 큰 순</div>
-    <div class="msg">타임라인으로 겹쳐 볼 종목을 고르세요(20개까지).</div>
-    <div class="sres">${hits.slice(0, 200).map(x => `<div class="it"><input type="checkbox" id="ck${esc(x[1])}" data-sc="${esc(x[1])}" data-nm="${esc(x[0])}"${x[3] ? '' : ' data-wait="1"'}><label for="ck${esc(x[1])}"><b>${esc(x[0])}</b> <span class="sub">${esc(x[1])} · ${esc(x[2] || '')}${x[3] ? '' : ' · 내부자 자료 모으는 중'}</span><br><span class="sub">${snip(sDesc[x[1]])}</span></label><button data-open="${esc(x[1])}" data-nm="${esc(x[0])}">상세</button></div>`).join('')}</div>
-    <div class="tlbar"><span class="sub" id="tlcnt">0개 선택</span><button class="pri" id="tlgo" disabled>타임라인 보기</button></div>
+    <div id="bk"></div>
+    <div class="msg">타임라인으로 겹쳐 볼 종목을 고르고 <b>저장</b>을 누르면 담아 둬요. 다른 낱말로 또 찾아 더 담은 뒤 <b>타임라인 보기</b>를 누르세요(모두 합쳐 20개까지).</div>
+    <div class="sres">${hits.slice(0, 200).map(x => `<div class="it"><input type="checkbox" id="ck${esc(x[1])}" data-sc="${esc(x[1])}" data-nm="${esc(x[0])}"${basket().some(b => b[0] === x[1]) ? ' checked' : ''}><label for="ck${esc(x[1])}"><b>${esc(x[0])}</b> <span class="sub">${esc(x[1])} · ${esc(x[2] || '')}${x[3] ? '' : ' · 내부자 자료 모으는 중'}</span><br><span class="sub">${snip(sDesc[x[1]])}</span></label><button data-open="${esc(x[1])}" data-nm="${esc(x[0])}">상세</button></div>`).join('')}</div>
+    <div class="tlbar"><span class="sub" id="tlcnt"></span><button id="tlsave">저장</button><button class="pri" id="tlgo">타임라인 보기</button></div>
     ${hits.length > 200 ? '<div class="msg">앞의 200개만 보여요. 낱말을 하나 더 띄어 넣으면 모두 들어간 종목만 남아요.</div>' : ''}
-    <div class="msg">종목을 누르면 3년 주가·내부자 거래가 열려요. 기업개요는 네이버 증권 종목분석에서 받아요${sIdx.total && total < sIdx.total ? ` (지금 ${total}/${sIdx.total}종목 받음)` : ''}.</div>`;
+    <div class="msg">상세를 누르면 3년 주가·내부자 거래가 열려요. 기업개요는 네이버 증권 종목분석에서 받아요${sIdx.total && total < sIdx.total ? ` (지금 ${total}/${sIdx.total}종목 받음)` : ''}.</div>`;
+  drawBk();
 }
 $('schB').addEventListener('click', ev => {
   const b = ev.target.closest('.sres button[data-open]'); if (b) return openStock(b.dataset.open, b.dataset.nm);
-  if (ev.target.id === 'tlgo') { const picks = [...document.querySelectorAll('.sres input:checked')].map(c => [c.dataset.sc, c.dataset.nm]); if (picks.length) openTimeline(picks, $('sq').value.trim()); }
+  if (ev.target.id === 'tlsave') { saveChecks(); $('tlcnt').textContent = '저장했어요'; return; }
+  if (ev.target.id === 'tlgo') { saveChecks(); const picks = basket(); if (picks.length) openTimeline(picks, ''); else $('tlcnt').textContent = '종목을 먼저 골라 주세요'; return; }
+  const rm = ev.target.closest('button[data-rm]'); if (rm) { setBasket(basket().filter(b => b[0] !== rm.dataset.rm)); const c = document.getElementById('ck' + rm.dataset.rm); if (c) c.checked = false; drawBk(); return; }
+  if (ev.target.id === 'bkclr') { setBasket([]); document.querySelectorAll('.sres input').forEach(c => { c.checked = false; }); drawBk(); }
 });
 $('schB').addEventListener('change', ev => {
   if (!ev.target.matches('.sres input')) return;
-  const all = [...document.querySelectorAll('.sres input:checked')];
-  if (all.length > 20) { ev.target.checked = false; return; }
-  $('tlcnt').textContent = all.length + '개 선택'; $('tlgo').disabled = !all.length;
+  const n = new Set([...basket().map(b => b[0]), ...[...document.querySelectorAll('.sres input:checked')].map(c => c.dataset.sc)]).size;
+  if (ev.target.checked && n > 20) { ev.target.checked = false; $('tlcnt').textContent = '20개까지 담을 수 있어요'; return; }
+  if (!ev.target.checked) { setBasket(basket().filter(b => b[0] !== ev.target.dataset.sc)); drawBk(); }
+  $('tlcnt').textContent = '';
 });
+/* 담아 둔 종목(이 휴대폰에 저장) */
+const basket = () => { try { return JSON.parse(localStorage.getItem('tlBasket') || '[]'); } catch (e) { return []; } };
+const setBasket = b => { try { localStorage.setItem('tlBasket', JSON.stringify(b.slice(0, 20))); } catch (e) {} };
+function saveChecks() {
+  const b = basket(), have = new Set(b.map(x => x[0]));
+  document.querySelectorAll('.sres input:checked').forEach(c => { if (!have.has(c.dataset.sc)) { b.push([c.dataset.sc, c.dataset.nm]); have.add(c.dataset.sc); } });
+  setBasket(b); drawBk();
+}
+function drawBk() {
+  const el = $('bk'); if (!el) return;
+  const b = basket();
+  el.innerHTML = b.length ? `<div class="kv" style="margin:6px 0">담아 둔 종목 <b>${b.length}개</b> <button id="bkclr" style="min-height:28px;font-size:12px;padding:0 8px">모두 빼기</button></div><div class="tags">${b.map(x => `<span class="tag">${esc(x[1])} <button data-rm="${esc(x[0])}" aria-label="${esc(x[1])} 빼기" style="min-height:22px;padding:0 4px;border:0;background:transparent;color:inherit;font-size:13px">✕</button></span>`).join('')}</div>` : '';
+}
 
 /* 여러 종목 타임라인: 위에 2년 시간축, 아래 종목마다 한 줄 */
 let tlData = null, tlRo = null;
@@ -692,7 +711,7 @@ async function openTimeline(picks, word) {
   tlData = { rows, ta, tb, maxAmt, t, ymd };
   $('schB').innerHTML = `<div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="border:1.5px solid var(--gift)"></i>계획</span><span>막대 높이는 금액 크기</span></div>
     <svg id="tlsvg" role="img" aria-label="종목별 내부자 거래 타임라인"></svg>
-    <div class="msg">막대를 누르면 내용이 아래에 떠요. 누른 날짜에 세로선이 그어져 다른 종목과 겹치는지 볼 수 있어요. 기관 보유비율 변화와 매도는 넣지 않았어요.</div>
+    <div class="msg">담은 종목은 이 휴대폰에 저장돼요. 섹터검색 칸을 비우고 검색을 누르면 이 타임라인을 다시 열어요. 막대를 누르면 내용이 아래에 떠요. 누른 날짜에 세로선이 그어져 다른 종목과 겹치는지 볼 수 있어요. 기관 보유비율 변화와 매도는 넣지 않았어요.</div>
     <div id="tlpop"></div>`;
   drawTl(null);
   if (tlRo) tlRo.disconnect();
@@ -759,7 +778,7 @@ $('schB').addEventListener('click', ev => {
 if (STATIC) {
   $('qw').hidden = false;
   $('sw').hidden = false;
-  $('sq').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); sectorSearch(); } });
+  $('sq').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); if (!$('sq').value.trim() && basket().length) openTimeline(basket(), '담아 둔'); else sectorSearch(); } });
   let qt = null;
   $('q').addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(suggest, 120); });
   $('q').addEventListener('focus', () => { loadIdx(); if ($('q').value) suggest(); });

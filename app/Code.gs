@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-25 v29';
+var APP_VERSION = '12-25 v30';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -139,6 +139,13 @@ function runRefresh_(ymd, budget) {
     // 매수·증여 줄이 있는 공시만 카드로(매도만 있는 공시는 빼요)
     else if ((d.l || []).some(function (l) { return l.c === 'B' && !NOTBUY_RE.test(l.r || ''); } ) || (d.l || []).some(function (l) { return l.c === 'GI' || l.c === 'GO'; })) hits.push({ x: x, d: d });
   });
+
+  // 3-1) 같은 날 같은 보고자가 같은 회사에 같은 종류 보고서를 원본·정정으로 두 번 내면, 나중 것(정정본)만 남깁니다.
+  (function () {
+    var last = {};
+    hits.forEach(function (h) { var k = h.x.corp_code + '|' + norm_(h.x.flr_nm) + '|' + (kindOf_(h.x.report_nm) || ''); if (!last[k] || h.x.rcept_no > last[k]) last[k] = h.x.rcept_no; });
+    hits = hits.filter(function (h) { return last[h.x.corp_code + '|' + norm_(h.x.flr_nm) + '|' + (kindOf_(h.x.report_nm) || '')] === h.x.rcept_no; });
+  })();
 
   // 4) 회사별 부가 정보: 기업개황(영구), 시세·자사주·임원 목록·1년 공시 목록(일별)
   var corps = {};

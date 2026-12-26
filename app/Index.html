@@ -859,7 +859,7 @@ function drawTl(sel) {
   // 1년 창 안의 합계와 고강도(거래한 날의 시총 기준)
   rows.forEach(r => {
     const one = { buy: 0, gift: 0, top: 0, topW: '', giftPct: r.shares ? 0 : null, buyPct: r.shares ? 0 : null }, per = {};
-    r.ev.forEach(e => { const x = t(e.d); if (x < wa || x >= wb) return; if (e.c === 'B') { one.buy += e.amt || 0; if (r.shares && e.q) one.buyPct += e.q / r.shares * 100; per[e.w] = (per[e.w] || 0) + (e.amt || 0); if (per[e.w] > one.top) { one.top = per[e.w]; one.topW = e.w; } } else if (e.c === 'G') { one.gift += e.amt || 0; if (r.shares && e.q) one.giftPct += e.q / r.shares * 100; } });
+    r.ev.forEach(e => { const x = t(e.d); if (x < wa || x >= wb) return; if (e.c === 'B') { one.buy += e.amt || 0; if (r.shares && e.q) one.buyPct += e.q / r.shares * 100; const pk = String(e.w || '').replace(/\(주\)|㈜|주식회사|\s/g, ''); per[pk] = (per[pk] || 0) + (e.amt || 0); if (per[pk] > one.top) { one.top = per[pk]; one.topW = e.w; } } else if (e.c === 'G') { one.gift += e.amt || 0; if (r.shares && e.q) one.giftPct += e.q / r.shares * 100; } });
     r.one = one; r.why = hiWhy(one, r.cap);
   });
   const wl = $('tlwin'); if (wl) wl.innerHTML = `1년 창 <b>${ds(wa)} ~ ${ds(wb - 86400000)}</b> · 띠를 끌어서 옮겨요`;

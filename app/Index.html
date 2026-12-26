@@ -798,49 +798,71 @@ async function openTimeline(picks, word) {
     const o = outs[i];
     const ev = o ? o.events.filter(e => (e.c === 'B' || e.c === 'G' || e.c === 'T') && e.d) : [];
     const pl = o && o.plans ? o.plans : [];
-    // 고강도: 최근 1년 매수·증여 합계와 사람별 매수
     const li = sIdx && sIdx.list.find(x => x[1] === p[0]);
     const lastPx = o && o.prices && o.prices.length ? o.prices[o.prices.length - 1][1] : null;
-    const shares = li && li[4] && lastPx ? li[4] * 1e8 / lastPx : null; // 주식 수 ≈ 지금 시총 ÷ 마지막 종가
-    const y1 = t(ymd) - 365 * 86400000, one = { buy: 0, gift: 0, top: 0, topW: '', giftPct: shares ? 0 : null, buyPct: shares ? 0 : null }, per = {};
-    ev.forEach(e => { if (t(e.d) < y1) return; if (e.c === 'B') { one.buy += e.amt || 0; if (shares && e.q) one.buyPct += e.q / shares * 100; per[e.w] = (per[e.w] || 0) + (e.amt || 0); if (per[e.w] > one.top) { one.top = per[e.w]; one.topW = e.w; } } else if (e.c === 'G') { one.gift += e.amt || 0; if (shares && e.q) one.giftPct += e.q / shares * 100; } });
-    const why = hiWhy(one, li && li[4] ? li[4] * 1e8 : null);
-    return { sc: p[0], nm: p[1], ready: o && o.ready, all: ev, ev, pl, ok: !!o, why };
+    const cap = li && li[4] ? li[4] * 1e8 : null;
+    const shares = cap && lastPx ? cap / lastPx : null; // 주식 수 ≈ 지금 시총 ÷ 마지막 종가
+    return { sc: p[0], nm: p[1], ready: o && o.ready, all: ev, ev, pl, ok: !!o, why: [], cap, shares };
   });
   const dmin = rows.reduce((m, r) => r.all.reduce((x, e) => (e.d < x ? e.d : x), m), ymd);
   tlData = { rows, t, ymd, dmin };
   const iso = d => d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6, 8);
-  $('schB').innerHTML = `${sqBox('')}<div class="tlctl" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0">
-      <label>기간 <select id="tlLen"><option value="1">1년</option><option value="2">2년</option></select></label>
-      <label>시작 <input type="date" id="tlFrom" min="${iso(String(+ymd.slice(0, 4) - 3) + ymd.slice(4))}" max="${iso(ymd)}"></label>
-      <button type="button" id="tlNow" class="chip">최근으로</button>
-    </div><div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="border:1.5px solid var(--gift)"></i>계획</span><span>막대 높이는 금액 크기</span></div>
-    <svg id="tlsvg" role="img" aria-label="종목별 내부자 거래 타임라인"></svg>
-    <div class="msg">담은 종목은 이 휴대폰에 저장돼요. 섹터검색 칸을 비우고 검색을 누르면 이 타임라인을 다시 열어요. 막대를 누르면 내용이 아래에 떠요. 누른 날짜에 세로선이 그어져 다른 종목과 겹치는지 볼 수 있어요. 기관 보유비율 변화와 매도는 넣지 않았어요.</div>
+  $('schB').innerHTML = `${sqBox('')}<div class="kv" id="tlwin" style="margin:6px 0"></div><div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="border:1.5px solid var(--gift)"></i>계획</span><span>막대 높이는 금액 크기</span></div>
+    <svg id="tlsvg" style="touch-action:pan-y" role="img" aria-label="종목별 내부자 거래 타임라인"></svg>
+    <div class="msg">담은 종목은 이 휴대폰에 저장돼요. 섹터검색 칸을 비우고 검색을 누르면 이 타임라인을 다시 열어요. 위쪽 초록 띠(1년)를 옆으로 끌면 그 1년 동안의 합계와 고강도를 다시 계산해요. 막대를 누르면 내용이 아래에 떠요. 누른 날짜에 세로선이 그어져 다른 종목과 겹치는지 볼 수 있어요. 기관 보유비율 변화와 매도는 넣지 않았어요.</div>
     <div id="tlpop"></div>`;
-  const setWin = () => {
-    const yrs = +$('tlLen').value, len = (yrs === 2 ? 731 : 366) * 86400000, f = $('tlFrom').value;
-    let ta, tb;
-    if (f) { ta = t(f.replace(/-/g, '')); tb = Math.min(ta + len, t(ymd) + 86400000); }
-    else { tb = t(ymd) + 86400000; ta = tb - len; }
-    tlData.ta = ta; tlData.tb = tb;
-    tlData.rows.forEach(r => { r.ev = r.all.filter(e => { const x = t(e.d); return x >= ta && x < tb; }); });
-    tlData.maxAmt = Math.max(1, ...tlData.rows.flatMap(r => r.ev.map(e => e.amt || 0)));
-    $('tlpop').innerHTML = '';
-    drawTl(null);
-  };
-  $('tlLen').onchange = setWin; $('tlFrom').onchange = setWin;
-  $('tlNow').onclick = () => { $('tlFrom').value = ''; setWin(); };
-  setWin();
+  tlData.tb = t(ymd) + 86400000; tlData.ta = tlData.tb - 731 * 86400000;
+  tlData.rows.forEach(r => { r.ev = r.all.filter(e => { const x = t(e.d); return x >= tlData.ta && x < tlData.tb; }); });
+  tlData.maxAmt = Math.max(1, ...tlData.rows.flatMap(r => r.ev.map(e => e.amt || 0)));
+  tlData.wa = tlData.tb - 365 * 86400000; // 1년 창의 시작(기본: 최근 1년)
+  drawTl(null);
+  tlDrag($('tlsvg'));
   if (tlRo) tlRo.disconnect();
   tlRo = new ResizeObserver(() => drawTl(tlData.sel)); tlRo.observe($('tlsvg'));
+}
+// 초록 띠 끌기: 손가락·마우스로 1년 창을 옆으로 옮깁니다(2년 축 안에서).
+function tlDrag(svg) {
+  if (!svg || svg.dataset.drag) return; svg.dataset.drag = '1';
+  let st = null;
+  svg.addEventListener('pointerdown', ev => {
+    if (!tlData || !tlData.X) return;
+    const b = svg.getBoundingClientRect(), px = (ev.clientX - b.left) * (tlData.W / b.width), py = (ev.clientY - b.top) * (tlData.W / b.width);
+    if (py > 32) return; // 위쪽 날짜 띠에서만
+    const span = (tlData.tb - tlData.ta) / (tlData.W - tlData.L - tlData.R);
+    const YR = 365 * 86400000, xa = tlData.X(tlData.wa), xb = tlData.X(tlData.wa + YR);
+    if (px < xa || px > xb) tlData.wa = Math.min(tlData.tb - YR, Math.max(tlData.ta, tlData.ta + (px - tlData.L) * span - YR / 2)); // 띠 밖을 누르면 그 자리로
+    st = { x: ev.clientX, wa: tlData.wa, k: span * (tlData.W / b.width) };
+    svg.setPointerCapture(ev.pointerId); ev.preventDefault();
+    drawTl(tlData.sel);
+  });
+  svg.addEventListener('pointermove', ev => {
+    if (!st) return;
+    const YR = 365 * 86400000;
+    tlData.wa = Math.min(tlData.tb - YR, Math.max(tlData.ta, st.wa + (ev.clientX - st.x) * st.k));
+    drawTl(tlData.sel);
+  });
+  const end = () => { st = null; };
+  svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
 }
 function drawTl(sel) {
   const svg = $('tlsvg'); if (!svg || !tlData) return;
   const { rows, ta, tb, maxAmt, t } = tlData; tlData.sel = sel;
-  const W = svg.clientWidth || 340, L = 6, R = 6, top = 26, RH = 46, H = top + rows.length * RH + 6;
+  const W = svg.clientWidth || 340, L = 6, R = 6, top = 34, RH = 46, H = top + rows.length * RH + 6;
   const X = v => L + (v - ta) / (tb - ta) * (W - L - R);
+  tlData.X = X; tlData.W = W; tlData.L = L; tlData.R = R;
+  const YR = 365 * 86400000, wa = tlData.wa, wb = wa + YR;
+  const ds = v => { const d = new Date(v); return String(d.getUTCFullYear()).slice(2) + '.' + String(d.getUTCMonth() + 1).padStart(2, '0') + '.' + String(d.getUTCDate()).padStart(2, '0'); };
+  // 1년 창 안의 합계와 고강도(거래한 날의 시총 기준)
+  rows.forEach(r => {
+    const one = { buy: 0, gift: 0, top: 0, topW: '', giftPct: r.shares ? 0 : null, buyPct: r.shares ? 0 : null }, per = {};
+    r.ev.forEach(e => { const x = t(e.d); if (x < wa || x >= wb) return; if (e.c === 'B') { one.buy += e.amt || 0; if (r.shares && e.q) one.buyPct += e.q / r.shares * 100; per[e.w] = (per[e.w] || 0) + (e.amt || 0); if (per[e.w] > one.top) { one.top = per[e.w]; one.topW = e.w; } } else if (e.c === 'G') { one.gift += e.amt || 0; if (r.shares && e.q) one.giftPct += e.q / r.shares * 100; } });
+    r.one = one; r.why = hiWhy(one, r.cap);
+  });
+  const wl = $('tlwin'); if (wl) wl.innerHTML = `1년 창 <b>${ds(wa)} ~ ${ds(wb - 86400000)}</b> · 띠를 끌어서 옮겨요`;
   let g = '';
+  // 끌 수 있는 1년 창(반투명 초록 띠), 창 밖은 흐리게
+  g += `<rect x="${L}" y="${top - 6}" width="${Math.max(0, X(wa) - L).toFixed(1)}" height="${H - top + 6}" style="fill:var(--card);opacity:.6;pointer-events:none"/>`;
+  g += `<rect x="${X(wb).toFixed(1)}" y="${top - 6}" width="${Math.max(0, W - R - X(wb)).toFixed(1)}" height="${H - top + 6}" style="fill:var(--card);opacity:.6;pointer-events:none"/>`;
   // 시간축: 석 달마다 눈금
   const d0 = new Date(ta);
   for (let y = d0.getUTCFullYear(), m = d0.getUTCMonth() + 1; ; m++) {
@@ -850,12 +872,15 @@ function drawTl(sel) {
     g += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${top - 6}" y2="${H}" style="stroke:var(--line);${m % 3 === 1 ? '' : 'stroke-dasharray:2 4;opacity:.5'}"/>`;
     if (m % 3 === 1) g += `<text x="${x.toFixed(1)}" y="12" text-anchor="middle" style="fill:var(--mute);font-size:11px">${String(y).slice(2)}.${String(m).padStart(2, '0')}</text>`;
   }
+  g += `<rect id="tlband" x="${X(wa).toFixed(1)}" y="15" width="${(X(wb) - X(wa)).toFixed(1)}" height="14" rx="5" style="fill:#1D9E75;opacity:.35;cursor:grab"/>`;
+  g += `<text x="${((X(wa) + X(wb)) / 2).toFixed(1)}" y="26" text-anchor="middle" style="fill:#0F6E56;font-size:10px;font-weight:700;pointer-events:none">◀ 1년 ▶</text>`;
   rows.forEach((r, i) => {
     const y0 = top + i * RH, base = y0 + RH - 6;
     if (i % 2) g += `<rect x="0" y="${y0}" width="${W}" height="${RH}" style="fill:var(--line);opacity:.25"/>`;
     const nx = r.why.length ? L + 44 : L;
     if (r.why.length) g += `<rect x="${L}" y="${y0 + 2}" width="40" height="15" rx="4" style="fill:#E24B4A"><title>${esc(r.why.join(' · '))}</title></rect><text x="${L + 20}" y="${y0 + 13.5}" text-anchor="middle" style="fill:#fff;font-size:11px;font-weight:700">고강도</text>`;
     g += `<text x="${nx}" y="${y0 + 13}" style="fill:var(--ink);font-size:12px;font-weight:700">${esc(r.nm)}${r.ok ? (r.ready ? '' : ' <tspan style="fill:var(--warn);font-weight:400">모으는 중</tspan>') : ' <tspan style="fill:var(--mute);font-weight:400">자료 없음</tspan>'}</text>`;
+    if (r.one && (r.one.buy || r.one.gift)) g += `<text x="${W - R}" y="${y0 + 13}" text-anchor="end" style="fill:var(--mute);font-size:11px">${r.one.buy ? '매수 ' + won(r.one.buy) : ''}${r.one.buy && r.one.gift ? ' · ' : ''}${r.one.gift ? '증여 ' + won(r.one.gift) : ''}</text>`;
     g += `<line x1="${L}" x2="${W - R}" y1="${base}" y2="${base}" style="stroke:var(--line)"/>`;
     r.pl.forEach((p, k) => {
       const ds = [...String(p.per || '').matchAll(/(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})/g)].map(m => m[1] + m[2].padStart(2, '0') + m[3].padStart(2, '0'));

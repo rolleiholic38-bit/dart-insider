@@ -815,10 +815,13 @@ async function openTimeline(picks, word) {
     <svg id="tlsvg" style="touch-action:pan-y" role="img" aria-label="종목별 내부자 거래 타임라인"></svg>
     <div class="msg">담은 종목은 이 휴대폰에 저장돼요. 섹터검색 칸을 비우고 검색을 누르면 이 타임라인을 다시 열어요. 위쪽 초록 띠(1년)를 옆으로 끌면 그 1년 동안의 합계와 고강도를 다시 계산해요. 막대를 누르면 내용이 아래에 떠요. 누른 날짜에 세로선이 그어져 다른 종목과 겹치는지 볼 수 있어요. 기관 보유비율 변화와 매도는 넣지 않았어요.</div>
     <div id="tlpop"></div>`;
-  tlData.tb = t(ymd) + 86400000; tlData.ta = tlData.tb - 731 * 86400000;
+  // 거래계획 기간이 앞으로 이어지면 축을 그 끝까지 늘립니다(오늘 선은 따로 그림).
+  const pEnd = p => { const ds = [...String(p.per || '').matchAll(/(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})/g)].map(m => m[1] + m[2].padStart(2, '0') + m[3].padStart(2, '0')); return ds[ds.length - 1] || p.d; };
+  const today = t(ymd) + 86400000, far = Math.max(today, ...tlData.rows.flatMap(r => r.pl.map(p => t(pEnd(p)) + 86400000)));
+  tlData.today = today; tlData.tb = Math.min(far, today + 366 * 86400000); tlData.ta = today - 731 * 86400000;
   tlData.rows.forEach(r => { r.ev = r.all.filter(e => { const x = t(e.d); return x >= tlData.ta && x < tlData.tb; }); });
   tlData.maxAmt = Math.max(1, ...tlData.rows.flatMap(r => r.ev.map(e => e.amt || 0)));
-  tlData.wa = tlData.tb - 365 * 86400000; // 1년 창의 시작(기본: 최근 1년)
+  tlData.wa = today - 365 * 86400000; // 1년 창의 시작(기본: 최근 1년)
   drawTl(null);
   tlDrag($('tlsvg'));
   if (tlRo) tlRo.disconnect();
@@ -834,7 +837,7 @@ function tlDrag(svg) {
     if (py > 32) return; // 위쪽 날짜 띠에서만
     const span = (tlData.tb - tlData.ta) / (tlData.W - tlData.L - tlData.R);
     const YR = 365 * 86400000, xa = tlData.X(tlData.wa), xb = tlData.X(tlData.wa + YR);
-    if (px < xa || px > xb) tlData.wa = Math.min(tlData.tb - YR, Math.max(tlData.ta, tlData.ta + (px - tlData.L) * span - YR / 2)); // 띠 밖을 누르면 그 자리로
+    if (px < xa || px > xb) tlData.wa = Math.min((tlData.today || tlData.tb) - YR, Math.max(tlData.ta, tlData.ta + (px - tlData.L) * span - YR / 2)); // 띠 밖을 누르면 그 자리로
     st = { x: ev.clientX, wa: tlData.wa, k: span * (tlData.W / b.width) };
     svg.setPointerCapture(ev.pointerId); ev.preventDefault();
     drawTl(tlData.sel);
@@ -842,7 +845,7 @@ function tlDrag(svg) {
   svg.addEventListener('pointermove', ev => {
     if (!st) return;
     const YR = 365 * 86400000;
-    tlData.wa = Math.min(tlData.tb - YR, Math.max(tlData.ta, st.wa + (ev.clientX - st.x) * st.k));
+    tlData.wa = Math.min((tlData.today || tlData.tb) - YR, Math.max(tlData.ta, st.wa + (ev.clientX - st.x) * st.k));
     drawTl(tlData.sel);
   });
   const end = () => { st = null; };
@@ -884,7 +887,10 @@ function drawTl(sel) {
     const nx = r.why.length ? L + 44 : L;
     if (r.why.length) g += `<rect x="${L}" y="${y0 + 2}" width="40" height="15" rx="4" style="fill:#E24B4A"><title>${esc(r.why.join(' · '))}</title></rect><text x="${L + 20}" y="${y0 + 13.5}" text-anchor="middle" style="fill:#fff;font-size:11px;font-weight:700">고강도</text>`;
     g += `<text x="${nx}" y="${y0 + 13}" style="fill:var(--ink);font-size:12px;font-weight:700">${esc(r.nm)}${r.ok ? (r.ready ? '' : ' <tspan style="fill:var(--warn);font-weight:400">모으는 중</tspan>') : ' <tspan style="fill:var(--mute);font-weight:400">자료 없음</tspan>'}</text>`;
-    if (r.one && (r.one.buy || r.one.gift)) g += `<text x="${W - R}" y="${y0 + 13}" text-anchor="end" style="fill:var(--mute);font-size:11px">${r.one.buy ? '매수 ' + won(r.one.buy) : ''}${r.one.buy && r.one.gift ? ' · ' : ''}${r.one.gift ? '증여 ' + won(r.one.gift) : ''}</text>`;
+    const live = r.pl.filter(p => !p.done);
+    const pTxt = live.length ? `계획 ${live.map(p => (p.c === 'G' ? '증여' : '매수') + (p.amt ? ' ' + won(p.amt) : '')).join(', ')}` : '';
+    const sTxt = [r.one && r.one.buy ? '매수 ' + won(r.one.buy) : '', r.one && r.one.gift ? '증여 ' + won(r.one.gift) : ''].filter(Boolean).join(' · ');
+    if (sTxt || pTxt) g += `<text x="${W - R}" y="${y0 + 13}" text-anchor="end" style="fill:var(--mute);font-size:11px">${sTxt}${sTxt && pTxt ? ' · ' : ''}${pTxt ? `<tspan style="fill:${live.some(p => p.c === 'G') ? 'var(--gift)' : 'var(--acc)'}">${esc(pTxt)}</tspan>` : ''}</text>`;
     g += `<line x1="${L}" x2="${W - R}" y1="${base}" y2="${base}" style="stroke:var(--line)"/>`;
     r.pl.forEach((p, k) => {
       const ds = [...String(p.per || '').matchAll(/(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})/g)].map(m => m[1] + m[2].padStart(2, '0') + m[3].padStart(2, '0'));
@@ -900,6 +906,7 @@ function drawTl(sel) {
       g += `<rect data-r="${i}" data-k="${k}" x="${(x - 7).toFixed(1)}" y="${y0 + 16}" width="14" height="${RH - 18}" style="fill:transparent;cursor:pointer"/>`;
     });
   });
+  if (tlData.today && tlData.today < tb) { const xt = X(tlData.today); g += `<line x1="${xt.toFixed(1)}" x2="${xt.toFixed(1)}" y1="${top - 6}" y2="${H}" style="stroke:var(--mute);stroke-width:1"/><text x="${(xt - 3).toFixed(1)}" y="${top + 4}" text-anchor="end" style="fill:var(--mute);font-size:10px">오늘</text>`; }
   if (sel && sel.d) { const x = X(t(sel.d) + 43200000); g += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${top - 8}" y2="${H}" style="stroke:var(--ink);stroke-width:1;stroke-dasharray:4 3"/>`; }
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.height = H + 'px';
   svg.innerHTML = g;

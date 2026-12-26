@@ -451,7 +451,10 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
       return o;
     };
     var a1 = sum(since, '99999999'), a2 = sum(since2, since);
-    ins = { buy: a1.buy, gift: a1.gift, total: a1.total, est: ev.est, done: ev.done, all: ev.all, n: a1.n, top: a1.top, topW: a1.topW, giftPct: a1.giftPct, buyPct: a1.buyPct };
+    // 아직 끝나지 않은 거래계획도 고강도 판단에 넣습니다(계획 기간에 이미 산·준 만큼은 빼서 두 번 세지 않음).
+    var pa = planAdd_(rows, docs, ev.list, ymd, pAt, shares);
+    ins = { buy: a1.buy, gift: a1.gift, total: a1.total, est: ev.est, done: ev.done, all: ev.all, n: a1.n, top: a1.top, topW: a1.topW, giftPct: a1.giftPct, buyPct: a1.buyPct,
+      planBuy: pa.buy, planGift: pa.gift, planBuyPct: pa.buyPct, planGiftPct: pa.giftPct, planTop: pa.top, planTopW: pa.topW };
     ins2 = { buy: a2.buy, gift: a2.gift, total: a2.total, n: a2.n, from: since2, to: ymdShift_(since, -1) };
   }
 
@@ -489,6 +492,39 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
  * (사람·날짜·수량이 같은 거래는 공시마다 센 개수 중 가장 큰 수만큼만 인정).
  * 증여는 주는 쪽과 받는 쪽이 둘 다 보고하므로 날짜·수량이 같은 증여는 한 건으로 봅니다.
  */
+// 아직 끝나지 않은 거래계획의 남은 수량·금액(매수 계획, 증여는 주는 쪽 계획만)
+function planDates_(per, fallback) {
+  var ds = [], re = /(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})/g, m;
+  while ((m = re.exec(String(per || '')))) ds.push(m[1] + pad2_(m[2]) + pad2_(m[3]));
+  return { a: ds[0] || fallback, b: ds[ds.length - 1] || '' };
+}
+function planAdd_(rows, docs, list, ymd, price, shares) {
+  var o = { buy: 0, gift: 0, buyPct: 0, giftPct: 0, top: 0, topW: '' }, per = {};
+  (rows || []).forEach(function (r) {
+    if (r.k !== 'plan') return;
+    var d = docs.get('d:' + r.n);
+    if (!d || d.err || d.t !== 'plan' || !d.q) return;
+    var pd = planDates_(d.per, r.d);
+    if (pd.b ? pd.b < ymd : r.d < ymdShift_(ymd, -60)) return; // 끝난 계획
+    var isG = d.c === 'G';
+    if (isG && /수증|\(\+\)/.test(d.typ || '')) return; // 받는 쪽 계획은 세지 않음
+    var who = (d.who && d.who.length ? d.who : [r.f]).map(personKey_);
+    var used = 0;
+    (list || []).forEach(function (e) {
+      if (e.c !== (isG ? 'G' : 'B') || !e.d || e.d < pd.a || (pd.b && e.d > pd.b)) return;
+      var w = personKey_(String(e.w || '').split('→')[0]);
+      if (who.some(function (k) { return k && (w === k || w.indexOf(k) >= 0); })) used += e.q || 0;
+    });
+    var rem = Math.max(0, d.q - used); if (!rem) return;
+    var p = price(r.d), amt = d.amt ? d.amt * rem / d.q : (p ? rem * p : 0);
+    if (isG) { o.gift += amt; if (shares) o.giftPct += rem / shares * 100; }
+    else {
+      o.buy += amt; if (shares) o.buyPct += rem / shares * 100;
+      var k = who[0] || ''; per[k] = (per[k] || 0) + amt; if (per[k] > o.top) { o.top = per[k]; o.topW = (d.who && d.who[0]) || r.f; }
+    }
+  });
+  return o;
+}
 function dayNum_(d) { d = String(d || ''); return Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)) / 86400000; }
 function events_(rows, docs, price, withSell, instRatio) {
   var done = 0, buys = {}, gifts = {}, sells = {}, ratios = [];
@@ -919,7 +955,7 @@ var INST_RE = /(자산운용|투자운용|투자자문|운용\s*(주식회사|\(
 var INST_EN_RE = /(\bPLC\b|\bLimited\b|\bLtd\.?|\bL\.?L\.?C\.?|\bL\.?P\.?$|\bTrust\b|Investors?\b|Management|피엘씨|리미티드|엘엘씨|엘피$|트러스트|인베스터스|인베스트먼트|매니지먼트|펀드)/i;
 var BIZ_RE = /(Holdings?|Corporation|Corp\.?|Co\.,?\s*Ltd|Inc\.?$|홀딩스|코퍼레이션|컴퍼니|주식회사$)/i;
 var LEI_RE = /^[0-9A-Z]{18}[0-9]{2}$/;
-var INST_V = 5; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 6; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

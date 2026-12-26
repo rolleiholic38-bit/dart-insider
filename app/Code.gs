@@ -952,10 +952,10 @@ function ratio_(tables) {
 var INST_RE = /(자산운용|투자운용|투자자문|운용\s*(주식회사|\(주\))?$|연금|공제회|기금|투자신탁|증권(주식회사|\(주\))?$|보험|은행|Asset|Invest(ment)?s?\s*Manage|Advis[oe]rs?|Fund|Securities|Bank|Pension|Capital\s*(Research|Group|Manage)|BlackRock|Vanguard|Fidelity|Morgan\s*Stanley|JP\s*Morgan|Goldman|Norges|\bGIC\b|GIC\s*Private|Temasek|Wellington|T\.?\s*Rowe|Invesco|State\s*Street|Schroder|Templeton|Dimensional|First\s*Eagle|Lazard|Allianz|Amundi|\bUBS\b|Nomura|Citi(group|bank))/i;
 // 영문·음역 법인명(PLC, Limited, LLC, LP, Trust, Investors …)은 운용사·펀드로 봅니다. 다만 Holdings·Corporation처럼 사업회사로 보이는 이름은 뺍니다.
 // LEI(법인식별기호, 영문·숫자 20자리)가 보고자 이름 자리에 오면 기관으로 봅니다.
-var INST_EN_RE = /(\bPLC\b|\bLimited\b|\bLtd\.?|\bL\.?L\.?C\.?|\bL\.?P\.?$|\bTrust\b|Investors?\b|Management|피엘씨|리미티드|엘엘씨|엘피$|트러스트|인베스터스|인베스트먼트|매니지먼트|펀드)/i;
-var BIZ_RE = /(Holdings?|Corporation|Corp\.?|Co\.,?\s*Ltd|Inc\.?$|홀딩스|코퍼레이션|컴퍼니|주식회사$)/i;
+var INST_EN_RE = /(\bPLC\b|\bLimited\b|\bLtd\.?|\bL\.?L\.?C\.?|\bL\.?P\.?$|\bTrust\b|Investors?\b|Investments?\b|Management|\bPartners,?\s*L\.?P|피엘씨|리미티드|엘엘씨|엘피$|트러스트|인베스터스|인베스트먼트|매니지먼트|펀드)/i;
+var BIZ_RE = /(Holdings?|Corporation|Corp\.?|Co\.,?\s*Ltd|홀딩스|코퍼레이션|컴퍼니|주식회사$)/i;
 var LEI_RE = /^[0-9A-Z]{18}[0-9]{2}$/;
-var INST_V = 6; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 7; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

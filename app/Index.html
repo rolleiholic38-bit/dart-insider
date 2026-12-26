@@ -655,7 +655,7 @@ $('schX').onclick = () => $('sch').close();
 
 /* 종목검색 (GitHub 판) */
 let sIdx = null, sLoading = null;
-const loadIdx = () => sLoading || (sLoading = getJson('data/s/list.json').then(j => (sIdx = j)));
+const loadIdx = () => (sIdx ? Promise.resolve(sIdx) : sLoading || (sLoading = getJson('data/s/list.json').then(j => { sLoading = null; return (sIdx = j); }))); // 한 번 못 받아도 다음에 다시 받기
 const normQ = v => String(v || '').replace(/\s+/g, '').toLowerCase();
 async function suggest() {
   const q = normQ($('q').value), box = $('qs');

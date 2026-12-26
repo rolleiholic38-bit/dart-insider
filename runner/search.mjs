@@ -457,7 +457,8 @@ export function exportSearch(site) {
     const dbg = existsSync(new URL('./debug.txt', import.meta.url)) ? readFileSync(new URL('./debug.txt', import.meta.url), 'utf8') : '';
     dbg.split(/\s+/).filter(Boolean).forEach(sc => {
       const f = path.join(OUT, sc + '.json'); if (!existsSync(f)) return console.log('[검색 debug]', sc, '파일 없음');
-      const o = JSON.parse(readFileSync(f, 'utf8')), x = ((meta && meta.list) || []).find(y => y[0] === sc);
+      const raw = readFileSync(f, 'utf8'), o = JSON.parse(raw), x = ((meta && meta.list) || []).find(y => y[0] === sc);
+      console.log('[검색 debug 파일]', sc, raw.length, 'bytes', existsSync(path.join(dst, sc + '.json')) ? '사이트에 있음' : '사이트에 없음', Object.keys(o).join(','));
       const t = d => Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)), y1 = t(o.ymd) - 365 * 86400000;
       const one = { buy: 0, gift: 0 }, per = {};
       (o.events || []).forEach(e => { if (!e.d || t(e.d) < y1) return; if (e.c === 'B') { one.buy += e.amt || 0; per[e.w] = (per[e.w] || 0) + (e.amt || 0); } else if (e.c === 'G') one.gift += e.amt || 0; });

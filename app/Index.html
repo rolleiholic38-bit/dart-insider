@@ -789,6 +789,10 @@ async function openTimeline(picks, word) {
   const tok = ++dlgTok;
   $('schT').textContent = (word ? `"${word}" ` : '') + picks.length + '종목 타임라인';
   $('schB').innerHTML = '<div class="msg">불러오는 중…</div>';
+  // 예전에 담은 종목은 코드가 다르게 저장됐을 수 있어, 이름으로 지금 목록의 종목코드를 다시 찾습니다.
+  await loadIdx();
+  picks = picks.map(p => { const li = sIdx && sIdx.list && (sIdx.list.find(x => x[1] === p[0]) || sIdx.list.find(x => x[0] === p[1])); return li ? [li[1], li[0]] : p; });
+  if (word === '' || word === '담아 둔') { const bk = basket(); if (bk.length) setBasket(bk.map(p => { const li = sIdx && sIdx.list && (sIdx.list.find(x => x[1] === p[0]) || sIdx.list.find(x => x[0] === p[1])); return li ? [li[1], li[0]] : p; })); }
   const outs = await Promise.all(picks.map(p => getJson('data/s/' + p[0] + '.json')));
   if (tok !== dlgTok) return;
   const ymd = outs.reduce((m, o) => (o && o.ymd > m ? o.ymd : m), '');

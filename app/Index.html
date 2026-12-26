@@ -52,6 +52,8 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 .stat{padding:8px 14px 4px;color:var(--mute);font-size:13px}
 .stat b{color:var(--ink)}
 main{padding:6px 10px 40px;max-width:900px;margin:0 auto}
+/* 넓은 화면(컴퓨터)에서는 카드를 두 줄로 */
+@media (min-width:1200px){main{max-width:1840px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;align-items:start}main>.card{margin:6px 0}main>:not(.card){grid-column:1/-1}}
 .card{display:grid;grid-template-columns:minmax(0,1fr) minmax(118px,40%);gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:8px 0;color:inherit;text-decoration:none}
 .nm{font-weight:700;font-size:16px;line-height:1.25}
 .sub{color:var(--mute);font-size:13px}

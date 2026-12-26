@@ -58,6 +58,9 @@ export function searchStep(ctx, deadline) {
     meta.trDone = meta.trDone || {};
     meta.r1Done = meta.r1Done || {};
     meta.list.forEach(x => { if (meta.built[x[1]] && (!meta.trDone[x[1]] || !meta.r1Done[x[1]])) push(x[1]); }); // 자사주 목록·선택권 행사 구분이 없는 예전 완료 종목
+    meta.plDone = meta.plDone || {};
+    ['071050'].forEach(sc => { const x = meta.list.find(y => y[0] === sc); if (x && !meta.plDone[x[1]]) push(x[1]); }); // 사용자가 물어본 종목 먼저
+    meta.list.forEach(x => { if (meta.built[x[1]] && !meta.plDone[x[1]]) push(x[1]); }); // 거래계획을 2년치로 다시 읽을 완료 종목
     // 사용자가 먼저 보고 싶다고 한 종목(runner/priority.txt, 종목코드 한 줄에 하나)
     try { readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'priority.txt'), 'utf8').split(/\s+/).forEach(sc => { const x = meta.list.find(y => y[0] === sc); if (x && !meta.built[x[1]]) push(x[1]); }); } catch (e) {}
     meta.list.forEach(x => { if (!meta.built[x[1]]) push(x[1]); });
@@ -67,7 +70,7 @@ export function searchStep(ctx, deadline) {
       const res = buildCompany(ctx, meta, x, today, () => left() > 45000 && quotaOk());
       stat.docs += res.read;
       if (res.touched) changed.add(x[0]);
-      if (res.full) { meta.built[cc] = 1; meta.r1Done = meta.r1Done || {}; meta.r1Done[cc] = 1; delete meta.dirty[cc]; stat.built++; }
+      if (res.full) { if (!meta.built[cc]) stat.built++; meta.built[cc] = 1; meta.r1Done = meta.r1Done || {}; meta.r1Done[cc] = 1; if (res.plFull) meta.plDone[cc] = 1; delete meta.dirty[cc]; }
       save();
     }
   } catch (e) {
@@ -334,7 +337,7 @@ function buildCompany(ctx, meta, x, today, ok) {
     }
   }
   co.trd = co.trd || {};
-  const planFrom = ctx.ymdShift_(today, -120);
+  const planFrom = ctx.ymdShift_(today, -731); // 거래계획은 타임라인(2년)에 끝난 것도 보이도록 2년치 읽습니다
   // 기관 대량보유보고서는 보유비율을 담은 해석(rv)이 있어야 합니다
   const needBig = r => { const d = co.docs[r.n]; return d && !d.err && ((r.k === 'big' && ctx.isInst_(r.f) && !d.rv) || (!d.r1 && (d.l || []).some(l => l.c === 'B'))); }; // 예전 해석 중 다시 볼 것
   const need = co.rows.filter(r => (r.k !== 'plan' ? r.d >= since : r.d >= planFrom) && (needD(co.docs[r.n]) || needBig(r)));
@@ -369,6 +372,7 @@ function buildCompany(ctx, meta, x, today, ok) {
     log('원문 오류', name, e.message);
   }
   co.full = co.rows.filter(r => r.k !== 'plan' && r.d >= since).every(r => !needD(co.docs[r.n])) && co.trl.every(t => !needD(co.trd[t.n]));
+  out.plFull = co.rows.filter(r => r.k === 'plan' && r.d >= planFrom).every(r => !needD(co.docs[r.n]));
   wj(f, co);
   out.touched = true; out.full = co.full;
   return out;
@@ -410,15 +414,15 @@ export function buildOut(ctx, x, today) {
   ev.list.forEach(e => { delete e.ns; });
   // 자사주 취득결정·신탁계약 (노란색)
   const trs = ((co && co.trl) || []).filter(t => t.d >= since).map(t => ({ d: t.d, c: 'T', w: t.nm.indexOf('신탁') >= 0 ? '자사주 신탁계약' : '자사주 취득결정', amt: (co.trd && co.trd[t.n] && co.trd[t.n].amt) || null, n: t.n, src: '주요사항보고' }));
-  // 아직 끝나지 않은 거래계획
-  const plans = [];
+  // 거래계획: 2년치(끝난 것은 done 표시. 종목 상세에는 끝나지 않은 것만, 타임라인에는 모두)
+  const plans = [], p2 = ctx.ymdShift_(today, -731);
   (co && co.rows || []).forEach(r => {
     const d = r.k === 'plan' && co.docs[r.n] && co.docs[r.n].pl; if (!d) return;
     const m = String(d.per || '').match(/(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})\D*$/);
     const end = m ? m[1] + m[2].padStart(2, '0') + m[3].padStart(2, '0') : '';
-    if (end && end < today) return;
-    if (!end && r.d < ctx.ymdShift_(today, -60)) return;
-    plans.push({ d: r.d, c: d.c, typ: d.typ, q: d.q, per: d.per, who: d.who && d.who.length ? d.who : [r.f], n: r.n, amt: d.amt || (d.q && (ctx.closeOn_(px, r.d) || last) ? d.q * (ctx.closeOn_(px, r.d) || last) : null), est: !d.amt });
+    if (r.d < p2) return;
+    const done = (end && end < today) || (!end && r.d < ctx.ymdShift_(today, -60));
+    plans.push({ done: done || undefined, d: r.d, c: d.c, typ: d.typ, q: d.q, per: d.per, who: d.who && d.who.length ? d.who : [r.f], n: r.n, amt: d.amt || (d.q && (ctx.closeOn_(px, r.d) || last) ? d.q * (ctx.closeOn_(px, r.d) || last) : null), est: !d.amt });
   });
   const months = {}, ml = [];
   trs.forEach(e => { const k = e.d.slice(0, 6); const o = months[k] || (months[k] = { buy: 0, sell: 0, gift: 0 }); o.tr = (o.tr || 0) + (e.amt || 0); o.trn = (o.trn || 0) + 1; });
@@ -464,6 +468,7 @@ export function exportSearch(site) {
       (o.events || []).forEach(e => { if (!e.d || t(e.d) < y1) return; if (e.c === 'B') { one.buy += e.amt || 0; per[e.w] = (per[e.w] || 0) + (e.amt || 0); } else if (e.c === 'G') one.gift += e.amt || 0; });
       console.log('[검색 debug]', sc, x && x[2], 'ymd', o.ymd, 'ready', o.ready, 'cap억', x && x[4], 'buy', Math.round(one.buy), 'gift', Math.round(one.gift), 'per', JSON.stringify(per));
       (o.events || []).filter(e => e.d && (e.c === 'G' || t(e.d) >= y1 - 200 * 86400000) && e.c !== 'R').slice(0, 40).forEach(e => console.log('[검색 debug ev]', e.d, e.c, e.w, e.q, e.p, Math.round(e.amt || 0), e.est ? 'est' : '', e.src, e.n));
+      console.log('[검색 debug plan]', sc, (o.plans || []).map(p => p.d + ':' + p.typ + ':' + p.per + ':' + (p.who || []).join('/') + (p.done ? ':끝남' : '')).join(' | ') || '없음');
       const px = o.prices || [], close = d => { let v = null; for (const p of px) { if (p[0] <= d) v = p; else break; } return v; };
       const last = px[px.length - 1];
       console.log('[검색 debug px]', sc, 'last', JSON.stringify(last), 'shares≈', last && x && x[4] ? Math.round(x[4] * 1e8 / last[1]) : null, (o.events || []).filter(e => e.c === 'G').map(e => e.d + ':' + JSON.stringify(close(e.d))).join(' '));

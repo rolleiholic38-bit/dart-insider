@@ -691,7 +691,7 @@ async function openStock(sc, nm) {
   $('schB').innerHTML = `${s.ready ? `<div class="kv">${s.mkt ? esc(s.mkt) + ' · ' : ''}최근 3년 매수 <b>${won(s.buy)}</b> · 매도 <b>${won(s.sell)}</b> · 증여 <b>${won(s.gift)}</b>${s.loan ? ` · <span class="lo">차입금 매수 ${won(s.loan)}</span>` : ''}</div>` : ''}
     ${wait}
     ${s.trN ? `<div class="kv">자사주 취득결정·신탁계약 <b style="color:var(--tr)">${s.trN}건</b>${s.tr ? ' · <b>' + won(s.tr) + '</b>' : ''}</div>` : ''}
-    ${planBox(s.plans)}
+    ${planBox(s.plans = (s.plans || []).filter(p => !p.done))}
     <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:#2f6fde"></i>매도</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span>* 공시일 종가로 추정</span></div>
     <div class="pxw"><div class="pxh"><span>3년 주가(종가)와 월별 내부자 거래 금액</span><span id="pxlast"></span></div><svg id="pxsvg" role="img" aria-label="3년 주가 그래프와 월별 매수·매도·증여 막대"></svg></div>
     ${s.prices && s.prices.length > 1 ? '' : '<div class="msg">주가를 아직 받지 못해 막대만 보여요.</div>'}

@@ -1,1 +1,2 @@
-https://navercomp.wisereport.co.kr/v2/company/c1050001.aspx?cmp_cd=005930 cF5002 cF5001 c1050001_data
+https://navercomp.wisereport.co.kr/v2/company/c1050001.aspx?cmp_cd=005930 id="termTrendItem" getConsensusTable2() flag:'4' flag: '4'
+https://navercomp.wisereport.co.kr/company/ajax/c1050001_data.aspx?flag=3&cmp_cd=005930&finGubun=MAIN&frq=0&sDT=20261224&chartType=svg

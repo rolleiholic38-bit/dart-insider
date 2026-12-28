@@ -138,6 +138,7 @@ export function exportSite(ctx) {
     .replace('<head>', '<head>\n<script>window.STATIC_SITE = true;</script>');
   writeFileSync(path.join(SITE, 'index.html'), html);
   writeFileSync(path.join(SITE, '.nojekyll'), '');
+  try { writeFileSync(path.join(SITE, 'data/fix.json'), readFileSync(path.join(ROOT, 'fix', 'fix.json'))); } catch (e) {} // 고른 기록(열쇠 없는 기기에서 보기)
   try { mkdirSync(path.join(SITE, 'data/macro'), { recursive: true }); writeFileSync(path.join(SITE, 'data/macro/photo.json'), readFileSync(path.join(ROOT, 'app', 'macro_photo.json'))); } catch (e) {}
   try { console.log('거시지표 날짜', exportBreadth(SITE)); } catch (e) { console.log('거시지표 내보내기 오류', e.message); }
   try { console.log('종목검색 파일', exportSearch(SITE)); } catch (e) { console.log('종목검색 내보내기 오류', e.message); }

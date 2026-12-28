@@ -909,7 +909,7 @@ function fixBox(v, i) {
 }
 function fixBar() {
   const n = Object.keys(fixPend()).length, rp = repoOf();
-  return `<div class="vbar">${ghTok() ? `저장소 열쇠 있음 · 보낼 것 <b id="fxn">${n}</b>건 <button id="fxsend"${n ? '' : ' disabled'}>지금 보내기</button> <button id="fxkdel" class="sub">열쇠 지우기</button>` : `고른 값은 이 기기에 저장돼요${n ? ` (<b id="fxn">${n}</b>건)` : ''}. 다른 기기와 계산에 반영하려면 저장소 열쇠를 넣어 주세요. <button id="fxkset"${rp ? '' : ' disabled'}>열쇠 넣기</button>`}</div>`;
+  return `<div class="vbar"><button id="fxlog" style="float:right">고른 기록</button>${ghTok() ? `저장소 열쇠 있음 · 보낼 것 <b id="fxn">${n}</b>건 <button id="fxsend"${n ? '' : ' disabled'}>지금 보내기</button> <button id="fxkdel" class="sub">열쇠 지우기</button>` : `고른 값은 이 기기에 저장돼요${n ? ` (<b id="fxn">${n}</b>건)` : ''}. 다른 기기와 계산에 반영하려면 저장소 열쇠를 넣어 주세요. <button id="fxkset"${rp ? '' : ' disabled'}>열쇠 넣기</button>`}</div>`;
 }
 async function ghApi(pathq, opt) {
   const r = await fetch('https://api.github.com/repos/' + repoOf() + pathq, Object.assign({}, opt, { headers: { Authorization: 'Bearer ' + ghTok(), Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } }));
@@ -934,10 +934,48 @@ async function sendFix() {
   const bar = document.querySelector('.vbar'); if (bar) bar.outerHTML = fixBar();
   verList.forEach((v, i) => { const st = $('vfst' + i); if (st) st.innerHTML = fixState(v); });
 }
+let fixLogData = {};
+async function openFixLog() {
+  $('schT').textContent = '고른 기록';
+  $('schB').innerHTML = '<div class="msg">불러오는 중…</div>';
+  let j = null;
+  if (ghTok() && repoOf()) { try { j = JSON.parse(b64d((await ghApi('/contents/fix/fix.json?ref=main')).content)); } catch (e) {} }
+  if (!j) j = await getJson('data/fix.json');
+  const all = Object.assign({}, (j && j.fix) || {}), p = fixPend();
+  Object.keys(p).forEach(n => { if (p[n]) all[n] = Object.assign({ pend: 1 }, p[n]); else if (all[n]) all[n] = Object.assign({}, all[n], { del: 1 }); });
+  fixLogData = all;
+  const BY = { src: '원문 값이 맞음', app: '앱 값이 맞음', me: '직접 입력' };
+  const ns = Object.keys(all).sort((a, b) => String(all[b].at || '').localeCompare(String(all[a].at || '')));
+  const ymdTxt = d => d ? d.slice(2, 4) + '.' + d.slice(4, 6) + '.' + d.slice(6, 8) : '';
+  $('schB').innerHTML = `${fixBar()}<div class="kv"><button id="fxback">검증으로 돌아가기</button> 고른 값 <b>${ns.length}건</b></div>
+    <div class="msg">잘못 고른 것은 "되돌리기"로 지우면 앱이 읽은 원래 값으로 계산해요. "값 바꾸기"로 다시 넣을 수도 있어요.</div>
+    ${ns.map(n => { const e = all[n]; return `<div class="vlog vcard" data-n="${esc(n)}" style="width:auto;margin:6px 0">
+      <div><b>${esc(e.corp || '')}</b> <span class="sub">${esc(e.flr || '')} · 공시 ${ymdTxt(n)} · <a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(n)}" target="_blank" rel="noopener">원문</a></span></div>
+      <div>고른 값 <b>${fixTxt(e)}</b> <span class="sub">(${esc(BY[e.by] || e.by || '')}${e.at ? ' · ' + esc(e.at.replace('T', ' ')) : ''})</span>${e.pend ? ' <span class="est">보내기 전</span>' : ''}${e.del ? ' <span class="est">지우기 보내기 전</span>' : ''}</div>
+      ${e.app ? `<div class="sub">앱이 원래 읽은 값: ${fixTxt(e.app)} · 원문 다시 읽기: ${fixTxt(e.src)}</div>` : ''}
+      <div class="vfb">${e.del ? '' : '<button data-lg="edit">값 바꾸기</button><button data-lg="del">되돌리기(지우기)</button>'}</div>
+      <div class="vfin" hidden>${FIXK.filter(k => e[k] != null || (e.app && e.app[k]) || (e.src && e.src[k])).map(k => `<label>${FIXN[k]}<input inputmode="numeric" data-k="${k}" value="${e[k] != null ? Number(e[k]).toLocaleString('ko-KR') : ''}"></label>`).join('')}<button data-lg="save">저장</button></div>
+    </div>`; }).join('') || '<div class="msg">아직 고른 값이 없어요.</div>'}`;
+}
 function alertMsg(t) { const m = document.querySelector('.vmsg') || Object.assign(document.createElement('div'), { className: 'msg vmsg' }); m.textContent = t; const bar = document.querySelector('.vbar'); if (bar && !m.isConnected) bar.after(m); }
 $('schB').addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b) return;
   if (b.id === 'fxsend') return sendFix();
+  if (b.id === 'fxlog') return openFixLog();
+  if (b.id === 'fxback') return openVerify();
+  if (b.dataset.lg) { // 고른 기록에서 되돌리기·값 바꾸기
+    const row = b.closest('.vlog'), n = row.dataset.n, p = fixPend(), e = fixLogData[n];
+    if (b.dataset.lg === 'del') { p[n] = null; setPend(p); }
+    else if (b.dataset.lg === 'edit') { row.querySelector('.vfin').hidden = false; return; }
+    else if (b.dataset.lg === 'save') {
+      const f = Object.assign({}, e); FIXK.forEach(k => { delete f[k]; });
+      row.querySelectorAll('input[data-k]').forEach(x => { if (x.value.trim() !== '') f[x.dataset.k] = Number(String(x.value).replace(/[^\d]/g, '')); });
+      if (!FIXK.some(k => f[k] != null)) return;
+      f.by = 'me'; f.at = new Date().toISOString().slice(0, 16); p[n] = f; setPend(p);
+    }
+    if (ghTok()) sendFix().then(openFixLog); else openFixLog();
+    return;
+  }
   if (b.id === 'fxkdel') { try { localStorage.removeItem('ghTok'); } catch (e) {} document.querySelector('.vbar').outerHTML = fixBar(); return; }
   if (b.id === 'fxkset') {
     const t = prompt('GitHub 저장소 열쇠(토큰)를 넣어 주세요. 이 기기에만 저장돼요.');
@@ -949,7 +987,8 @@ $('schB').addEventListener('click', ev => {
   let f = null;
   if (b.dataset.fx === 'src' || b.dataset.fx === 'app') { const o = b.dataset.fx === 'src' ? v.src : v.app; f = {}; FIXK.forEach(k => { if ((v.src && v.src[k]) || (v.app && v.app[k])) f[k] = Math.abs((o && o[k]) || 0); }); }
   else if (b.dataset.fx === 'me') { f = {}; box.querySelectorAll('input[data-k]').forEach(x => { const q = Number(String(x.value).replace(/[^\d]/g, '')); if (x.value.trim() !== '') f[x.dataset.k] = q; }); if (!Object.keys(f).length) return; }
-  if (f) Object.assign(f, { by: b.dataset.fx, k: v.k, corp: v.corp, sc: v.code || '', ymd: (data && data.ymd) || '', at: new Date().toISOString().slice(0, 16) });
+  const sub = o => { const r = {}; FIXK.forEach(k => { if (o && o[k]) r[k] = Math.abs(o[k]); }); return r; };
+  if (f) Object.assign(f, { by: b.dataset.fx, k: v.k, corp: v.corp, flr: v.flr || '', sc: v.code || '', ymd: (data && data.ymd) || '', at: new Date().toISOString().slice(0, 16), app: sub(v.app), src: sub(v.src) });
   const p = fixPend(); p[v.n] = f; setPend(p);
   box.outerHTML = fixBox(v, +box.dataset.i);
   const bar = document.querySelector('.vbar'); if (bar) bar.outerHTML = fixBar();

@@ -16,7 +16,7 @@ const writeJson = (f, o) => writeFileSync(path.join(STORE, f), JSON.stringify(o)
 let fetchImpl = (reqs) => {
   const out = execFileSync(process.execPath, [path.join(HERE, 'fetch-worker.mjs')], {
     input: JSON.stringify(reqs.map(r => ({ url: r.url, headers: r.headers || {}, to: r.to || 0 }))),
-    maxBuffer: 512 * 1024 * 1024
+    maxBuffer: 512 * 1024 * 1024, stdio: ['pipe', 'pipe', 'inherit']
   });
   return JSON.parse(out.toString('utf8'));
 };

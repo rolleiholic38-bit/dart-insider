@@ -76,6 +76,7 @@ jobs:
           DEBUG_FROM: ${{ github.event.inputs.debug_from }}
           DEBUG_DOC: ${{ github.event.inputs.debug_doc }}
           BIZ: ${{ github.event.inputs.biz }}
+          BIZ_FROM: '6\. 주요계약'
       - name: 자료 저장
         if: always()
         uses: actions/cache/save@v4

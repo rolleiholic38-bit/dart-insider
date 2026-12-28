@@ -90,7 +90,7 @@ function debugBiz(ctx, codes) {
       const en = plain.search(/III\.\s*재무에\s*관한\s*사항/);
       const sec = plain.slice(st > 0 ? st : a, en > st ? en : undefined);
       console.log('biz sec', r.rcept_no, t.length, 'sec', sec.length);
-      sec.slice(0, 14000).split('\n').forEach(line => { if (line.trim()) console.log('biz txt', r.rcept_no, line.trim().slice(0, 400)); });
+      sec.slice(process.env.BIZ_FROM ? sec.search(new RegExp(process.env.BIZ_FROM)) : 0).slice(0, 30000).split('\n').forEach(line => { if (line.trim()) console.log('biz txt', r.rcept_no, line.trim().slice(0, 400)); });
     });
   }
 }
@@ -207,7 +207,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       let nAll = 0;
       try { const meta0 = JSON.parse(readFileSync(path.join(G.STORE, 'search', 'meta.json'), 'utf8')); (meta0.list || []).forEach(x => { if (x[0] && !existsSync(path.join(keep, x[0] + '.json')) && !need.has(x[0]) && !G.CacheService.getScriptCache().get('pf7:' + x[0])) { need.add(x[0]); nAll++; } }); } catch (e) {}
       const until2 = Date.now() + Number(process.env.PF_MIN || 4) * 60000; let got = 0;
-      for (const code of need) { if (Date.now() > until2) break; try { ctx.getProfile(code); got++; } catch (e) {} }
+      for (const code of need) { if (Date.now() > until2) break; const t1 = Date.now(); try { ctx.getProfile(code); got++; } catch (e) { console.log('종목설명 오류', code, e.message); } if (got <= 3) console.log('종목설명 시간', code, Date.now() - t1, 'ms'); }
       console.log(`종목설명 새로 받기 ${got}/${need.size} (종목검색용 남은 것 ${nAll})`);
     } catch (e) { console.log('종목설명 받기 오류', e.message); }
     // 거시지표(12MF EPS 상향 종목 비율): 네이버 기업분석 컨센서스, OpenDART는 쓰지 않음

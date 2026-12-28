@@ -51,6 +51,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: 회귀 테스트 (실패하면 사이트를 올리지 않음)
+        run: node runner/regress.mjs
       - name: 저장해 둔 자료 불러오기
         uses: actions/cache/restore@v4
         with:

@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-26 v35';
+var APP_VERSION = '12-28 v36';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -125,7 +125,7 @@ function runRefresh_(ymd, budget) {
   var targets = listDay_(ymd).filter(function (x) { return x.stock_code && kindOf_(x.report_nm); });
 
   // 2) 원문 읽기 (아직 안 읽은 것만)
-  var need = targets.filter(function (x) { return needDoc_(docs.get('d:' + x.rcept_no)); })
+  var need = targets.filter(function (x) { var d = docs.get('d:' + x.rcept_no); return needDoc_(d) || (d && !d.err && !d.chk); }) // 검증값이 없는 그날 공시도 다시 읽기
     .map(function (x) { return { n: x.rcept_no, nm: x.report_nm }; });
   var pendingDocs = readDocs_(need, docs, function () { return left() > 20000; });
 
@@ -230,6 +230,7 @@ function runRefresh_(ymd, budget) {
     updated: Utilities.formatDate(new Date(), CFG.TZ, 'yyyy-MM-dd HH:mm'),
     scanned: targets.length,
     items: items,
+    verify: verifyList_(targets, docs, items),
     rv: INST_V, // 카드 계산 규칙 버전(바뀌면 지난 날짜도 다시 만듭니다)
     pending: (pendingDocs + pendingInfo + pendingIns) ? { docs: pendingDocs, info: pendingInfo, insider: pendingIns } : null,
     failed: targets.filter(function (x) { var d = docs.get('d:' + x.rcept_no); return d && d.err; }).length,
@@ -818,7 +819,104 @@ function parseDoc_(reportNm, xml) {
   var k = kindOf_(reportNm) || 'own';
   var out = k === 'plan' ? parsePlan_(tables_(xml), xml) : parseOwn_(tables_(xml), k);
   out.v = docVer_(k);
+  try { out.chk = verifyDoc_(k, xml, out); } catch (e) { out.chk = { err: String(e && e.message || e).slice(0, 80) }; }
   return out;
+}
+
+/* ===================== 두 번째 해석기(검증용) =====================
+ 본 해석기(parseOwn_·parsePlan_)와 다른 방식으로 같은 원문을 다시 읽어 수량을 대조합니다.
+ - 소유상황·대량보유·최대주주 변동: 표의 칸 위치 대신 "변동 전 + 증감 = 변동 후"가 맞는 세 숫자를 줄마다 찾고,
+   그 줄의 사유 글자로 매수·매도·증여·수증을 나눠 더합니다.
+ - 거래계획: "(2) 거래수량" 제목 바로 뒤 표(거래개시일이 있는 표)에서 거래방법·수량을 읽습니다. */
+// 검증 화면용: 그날 공시마다 두 해석기의 수량과 앱이 카드에 넣은 값을 나란히 담습니다.
+function verifyList_(targets, docs, items) {
+  var byR = {};
+  (items || []).forEach(function (it) { byR[it.rcept] = it; });
+  return targets.map(function (x) {
+    var d = docs.get('d:' + x.rcept_no) || {}, ch = d.chk || null, it = byR[x.rcept_no];
+    var o = { n: x.rcept_no, corp: x.corp_name, code: x.stock_code, flr: x.flr_nm, k: kindOf_(x.report_nm) || '', ok: ch ? ch.ok : null, why: ch && ch.why || '' };
+    if (d.err) o.err = 1;
+    if (ch && ch.kind === 'plan') o.src = { q: ch.q, c: ch.c, m: (ch.methods || []).join('·') };
+    else if (ch && ch.src) { o.src = ch.src; o.app = ch.app; }
+    if (d.t === 'plan') o.plan = { c: d.c, typ: d.typ || '', q: d.q || null, per: d.per || '', who: (d.who || []).slice(0, 2) };
+    if (it) o.card = { buy: it.buy || 0, gift: it.gift || 0, amount: it.amount || 0, inst: !!it.inst };
+    return o;
+  }).filter(function (o) { return o.src || o.plan || o.card || o.err; });
+}
+function titledTables_(xml) {
+  var out = [], tre = /<TABLE\b[\s\S]*?<\/TABLE>/gi, tm, last = 0;
+  while ((tm = tre.exec(xml))) {
+    var before = cellText_(xml.slice(last, tm.index)).replace(/\s+/g, ' ').trim();
+    last = tm.index + tm[0].length;
+    var rows = [], rre = /<TR\b[^>]*>([\s\S]*?)<\/TR>/gi, rm;
+    while ((rm = rre.exec(tm[0]))) {
+      var cells = [], cre = /<(TD|TH|TE|TU)\b[^>]*>([\s\S]*?)<\/\1>/gi, cm;
+      while ((cm = cre.exec(rm[1]))) cells.push(cellText_(cm[2]));
+      if (cells.length) rows.push(cells);
+    }
+    if (rows.length) out.push({ title: before.slice(-120), rows: rows });
+  }
+  return out;
+}
+function reasonKind_(r) {
+  r = String(r || '').replace(/\s+/g, '');
+  if (/수증/.test(r)) return 'GI';
+  if (/증여/.test(r)) return /\(\+\)/.test(r) ? 'GI' : 'GO';
+  if (/(매수|매입)/.test(r)) return NOTBUY_RE.test(r) ? 'X' : 'B';
+  if (/(매도|처분)/.test(r) && !/(소각|반환|상환|담보|대여|합병|분할|교환|전환)/.test(r)) return 'S';
+  return 'X';
+}
+function verifyDoc_(k, xml, parsed) {
+  var T = titledTables_(xml);
+  if (k === 'plan') {
+    var o = { kind: 'plan', q: 0, c: '?', methods: [] };
+    T.forEach(function (t) {
+      var hd = (t.rows[0] || []).map(function (c) { return c.replace(/\s+/g, ''); });
+      var titled = /\(2\)\s*거래\s*수량/.test(t.title) || hd.some(function (c) { return /거래개시일/.test(c); });
+      if (!titled || o.q) return;
+      t.rows.slice(1).forEach(function (row) {
+        var meth = row.filter(function (c) { return /(매수|매도|증여|수증|취득|처분|장내|장외|상속)/.test(c); })[0];
+        if (!meth) return;
+        // 수량: 방법 칸 뒤에 나오는 첫 번째 큰 숫자(날짜·기간 일수 제외)
+        var at = row.indexOf(meth), q = null;
+        for (var i = at + 1; i < row.length && q == null; i++) { var n = num_(row[i]); if (n && !/\d{4}[.\-\/]/.test(row[i]) && Math.abs(n) >= 1) q = Math.abs(n); }
+        if (!q) return;
+        o.q += q; o.methods.push(meth.replace(/\s+/g, ''));
+        var rk = reasonKind_(meth);
+        o.c = rk === 'GI' || rk === 'GO' ? 'G' : rk === 'B' ? 'B' : rk === 'S' ? 'S' : o.c;
+      });
+    });
+    var pq = parsed && parsed.q || 0;
+    o.ok = !o.q ? null : (o.q === pq && (o.c === '?' || o.c === parsed.c));
+    if (o.ok === false) o.why = '계획 수량·종류가 다름: 원문 ' + o.methods.join('·') + ' ' + o.q + '주, 앱 ' + (parsed.typ || parsed.c) + ' ' + pq + '주';
+    return o;
+  }
+  var sum = { B: 0, S: 0, GO: 0, GI: 0, X: 0 }, rowsN = 0, bad = 0;
+  T.forEach(function (t) {
+    var lastR = null; // 사유 칸이 여러 줄에 걸쳐 합쳐진 경우(rowspan) 앞 줄의 사유를 이어 씁니다
+    t.rows.forEach(function (row) {
+      var reason = row.filter(function (c) { return c.length < 40 && /(매수|매도|매입|처분|증여|수증|취득|상속|행사|신규|소각|전환|배정|합병|분할|대여|상환|기타)/.test(c) && !/\d{4}[.\-\/년]/.test(c); })[0];
+      if (reason) lastR = reason; else reason = lastR;
+      if (!reason) return;
+      var vals = row.map(function (c) { var x = String(c).replace(/\s+/g, ''); return x === '-' ? 0 : num_(x); });
+      var found = false;
+      for (var i = 0; i + 2 < vals.length && !found; i++) {
+        var a = vals[i], dlt = vals[i + 1], b = vals[i + 2];
+        if (a == null || dlt == null || b == null || !dlt) continue;
+        if (Math.abs(a + dlt - b) <= 1 && (Math.abs(dlt) >= 1) && !/\d{4}[.\-\/년]/.test(row[i + 1])) {
+          sum[reasonKind_(reason)] += Math.abs(dlt); rowsN++; found = true;
+        }
+      }
+      if (!found && /(매수|매도|증여|수증)/.test(reason) && vals.filter(function (v) { return v != null; }).length >= 3) bad++;
+    });
+  });
+  var mine = { B: 0, S: 0, GO: 0, GI: 0 };
+  (parsed.l || []).forEach(function (l) { var c = l.c === 'B' && NOTBUY_RE.test(l.r || '') ? 'X' : l.c; if (c in mine) mine[c] += Math.abs(l.q || 0); });
+  var diff = ['B', 'S', 'GO', 'GI'].filter(function (c) { return Math.abs(sum[c] - mine[c]) > Math.max(1, sum[c] * 0.005); });
+  var o2 = { kind: k, src: sum, app: mine, rows: rowsN, bad: bad };
+  o2.ok = !rowsN && !(parsed.l || []).length ? null : !diff.length;
+  if (diff.length) o2.why = diff.map(function (c) { return ({ B: '매수', S: '매도', GO: '증여', GI: '수증' })[c] + ' 원문 ' + sum[c] + '주, 앱 ' + mine[c] + '주'; }).join(' · ');
+  return o2;
 }
 
 function tables_(xml) {

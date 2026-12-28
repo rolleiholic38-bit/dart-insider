@@ -52,6 +52,13 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 .stat{padding:8px 14px 4px;color:var(--mute);font-size:13px}
 .stat b{color:var(--ink)}
 main{padding:6px 10px 40px;max-width:900px;margin:0 auto}
+.vwrap{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;padding:4px 2px 10px}
+.vcard{flex:0 0 88%;scroll-snap-align:center;border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--card);font-size:13px;line-height:1.5}
+.vcard.bad{border:2px solid #E24B4A;background:color-mix(in srgb,#E24B4A 6%,var(--card))}
+.vcard.okc{border-color:#1D9E75}
+.vgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.vgrid>div{background:color-mix(in srgb,var(--line) 35%,transparent);border-radius:8px;padding:6px 8px}
+.vgrid h4{margin:0 0 2px;font-size:12px;color:var(--mute);font-weight:600}
 /* 넓은 화면(컴퓨터)에서는 카드를 두 줄로 */
 @media (min-width:1200px){main{max-width:1840px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;align-items:start}main>.card{margin:6px 0}main>:not(.card){grid-column:1/-1}}
 .card{display:grid;grid-template-columns:minmax(0,1fr) minmax(118px,40%);gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:8px 0;color:inherit;text-decoration:none}
@@ -140,6 +147,7 @@ td a{color:inherit}
   <button class="chip" data-f="gift" aria-pressed="false">증여</button>
   <button class="chip" data-f="plan" aria-pressed="false">거래계획</button>
   <button class="chip" id="macroBtn" type="button">거시지표</button>
+  <button class="chip" id="verBtn" type="button">검증</button>
   <select id="sort" aria-label="정렬">
     <option value="amt">금액순</option>
     <option value="ratio">시총 대비순</option>
@@ -811,6 +819,43 @@ async function openMacro() {
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.height = H + 'px'; svg.innerHTML = g;
 }
 $('macroBtn').onclick = openMacro;
+
+/* 검증: 그날 공시마다 원문을 다른 방식으로 다시 읽은 값과 앱이 센 값을 나란히. 다르면 빨갛게 맨 앞. */
+function openVerify() {
+  dlgTok++;
+  $('schT').textContent = '검증 · ' + (data && data.ymd ? data.ymd.slice(2, 4) + '.' + data.ymd.slice(4, 6) + '.' + data.ymd.slice(6) : '');
+  if ($('sch').showModal) $('sch').showModal(); else $('sch').setAttribute('open', '');
+  const V = (data && data.verify) || [];
+  if (!V.length) { $('schB').innerHTML = '<div class="msg">이 날짜는 아직 검증 자료가 없어요. 다음 업데이트 때 원문을 다시 읽어 채워요.</div>'; return; }
+  const KL = { own: '소유보고', big: '대량보유', mx: '최대주주변동', plan: '거래계획' };
+  const NM = { B: '매수', S: '매도', GO: '증여', GI: '수증' };
+  const byR = new Map(((data && data.items) || []).map(i => [i.rcept, i]));
+  const rank = v => (v.ok === false ? 0 : v.err ? 1 : v.ok == null ? 3 : 2);
+  const list = V.slice().sort((a, b) => rank(a) - rank(b));
+  const bad = list.filter(v => v.ok === false).length, err = list.filter(v => v.err).length;
+  const qty = o => Object.keys(NM).filter(k => o && o[k]).map(k => `${NM[k]} ${sh(o[k])}`).join(' · ') || '없음';
+  const card = (v, i) => {
+    const it = byR.get(v.n);
+    const why = it ? hiWhy(it.ins, it.cap) : [];
+    const left = v.plan ? `${esc(v.src ? (v.src.m || '') + ' ' + sh(v.src.q || 0) : '표를 못 찾음')}` : qty(v.src);
+    const right = v.plan ? `${esc(v.plan.typ || v.plan.c)} ${v.plan.q ? sh(v.plan.q) : ''}${v.plan.per ? '<br>' + esc(v.plan.per) : ''}` : qty(v.app);
+    const counted = v.card ? `카드 금액 <b>${won(v.card.amount)}</b>${v.card.inst ? ' (기관이라 보유비율만)' : ''}` : (v.k === 'plan' ? '거래계획 카드' : '카드 없음 (매수·증여 줄 없음)');
+    return `<div class="vcard ${v.ok === false || v.err ? 'bad' : v.ok ? 'okc' : ''}" data-i="${i}">
+      <div><b>${esc(v.corp)}</b> <span class="sub">${esc(KL[v.k] || v.k)} · ${esc(v.flr)}</span></div>
+      <div style="margin-top:2px">${v.ok === false ? '<b style="color:#E24B4A">두 해석이 달라요</b> · ' + esc(v.why) : v.err ? '<b style="color:#E24B4A">원문을 못 읽었어요</b>' : v.ok ? '<b style="color:#0F6E56">일치</b>' : '<span class="sub">대조할 거래 줄 없음</span>'}</div>
+      <div class="vgrid"><div><h4>원문 다시 읽기(다른 방식)</h4>${left}</div><div><h4>앱이 읽은 값</h4>${right}</div></div>
+      <div style="margin-top:6px">${counted}</div>
+      ${why.length ? `<div style="color:#E24B4A">고강도: ${esc(why.join(' · '))}</div>` : (it ? '<div class="sub">고강도 아님</div>' : '')}
+      <div style="margin-top:4px"><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(v.n)}" target="_blank" rel="noopener">원문 보기</a></div>
+    </div>`;
+  };
+  $('schB').innerHTML = `<div class="kv">공시 <b>${list.length}건</b> · 다른 것 <b style="color:${bad ? '#E24B4A' : 'inherit'}">${bad}건</b>${err ? ` · 못 읽음 ${err}건` : ''} · <span id="vpos">1 / ${list.length}</span></div>
+    <div class="msg" style="margin:4px 0">옆으로 넘기며 보세요. 다른 것과 못 읽은 것이 맨 앞에 빨갛게 나와요. 왼쪽은 원문을 "변동 전 + 증감 = 변동 후" 줄과 계획 표 제목으로 따로 다시 읽은 값, 오른쪽은 앱이 읽은 값이에요.</div>
+    <div class="vwrap" id="vwrap">${list.map(card).join('')}</div>`;
+  const w = $('vwrap');
+  w.addEventListener('scroll', () => { const c = w.firstElementChild; if (!c) return; const i = Math.round(w.scrollLeft / (c.offsetWidth + 10)); $('vpos').textContent = `${Math.min(list.length, i + 1)} / ${list.length}`; }, { passive: true });
+}
+$('verBtn').onclick = openVerify;
 
 /* 담아 둔 종목(이 휴대폰에 저장) */
 const basket = () => { try { return JSON.parse(localStorage.getItem('tlBasket') || '[]'); } catch (e) { return []; } };

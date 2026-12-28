@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as G from './shim.mjs';
 import { searchStep, exportSearch } from './search.mjs';
+import { breadthStep, exportBreadth } from './breadth.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -96,6 +97,7 @@ export function exportSite(ctx) {
     .replace('<head>', '<head>\n<script>window.STATIC_SITE = true;</script>');
   writeFileSync(path.join(SITE, 'index.html'), html);
   writeFileSync(path.join(SITE, '.nojekyll'), '');
+  try { console.log('거시지표 날짜', exportBreadth(SITE)); } catch (e) { console.log('거시지표 내보내기 오류', e.message); }
   try { console.log('종목검색 파일', exportSearch(SITE)); } catch (e) { console.log('종목검색 내보내기 오류', e.message); }
   return dates;
 }
@@ -132,6 +134,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       for (const code of need) { if (Date.now() > until2) break; try { ctx.getProfile(code); got++; } catch (e) {} }
       console.log(`종목설명 새로 받기 ${got}/${need.size}`);
     } catch (e) { console.log('종목설명 받기 오류', e.message); }
+    // 거시지표(12MF EPS 상향 종목 비율): 네이버 기업분석 컨센서스, OpenDART는 쓰지 않음
+    try {
+      const meta = JSON.parse(readFileSync(path.join(G.STORE, 'search', 'meta.json'), 'utf8'));
+      await breadthStep(Math.min(Date.now() + Number(process.env.BREADTH_MIN || 10) * 60000, T0 + (JOB_MIN - 12) * 60000), meta.list || []);
+    } catch (e) { console.log('[거시] 오류', e.message); }
     // 종목검색 자료 모으기: 평일 낮(7~22시)에는 짧게, 밤·주말에는 길게
     const dow = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'u'));
     const hour = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'H'));

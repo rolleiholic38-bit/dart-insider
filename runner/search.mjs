@@ -59,7 +59,8 @@ export function searchStep(ctx, deadline) {
     meta.r1Done = meta.r1Done || {};
     meta.list.forEach(x => { if (meta.built[x[1]] && (!meta.trDone[x[1]] || !meta.r1Done[x[1]])) push(x[1]); }); // 자사주 목록·선택권 행사 구분이 없는 예전 완료 종목
     meta.plDone = meta.plDone || {};
-    ['071050'].forEach(sc => { const x = meta.list.find(y => y[0] === sc); if (x && !meta.plDone[x[1]]) push(x[1]); }); // 사용자가 물어본 종목 먼저
+    if (meta.plV !== ctx.PV_PLAN) { meta.plDone = {}; meta.plV = ctx.PV_PLAN; } // 거래계획 해석이 바뀌면 다시 읽기
+    ['126730', '071050'].forEach(sc => { const x = meta.list.find(y => y[0] === sc); if (x && !meta.plDone[x[1]]) push(x[1]); }); // 사용자가 물어본 종목 먼저
     meta.list.forEach(x => { if (meta.built[x[1]] && !meta.plDone[x[1]]) push(x[1]); }); // 거래계획을 2년치로 다시 읽을 완료 종목
     // 사용자가 먼저 보고 싶다고 한 종목(runner/priority.txt, 종목코드 한 줄에 하나)
     try { readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'priority.txt'), 'utf8').split(/\s+/).forEach(sc => { const x = meta.list.find(y => y[0] === sc); if (x && !meta.built[x[1]]) push(x[1]); }); } catch (e) {}
@@ -340,14 +341,15 @@ function buildCompany(ctx, meta, x, today, ok) {
   const planFrom = ctx.ymdShift_(today, -731); // 거래계획은 타임라인(2년)에 끝난 것도 보이도록 2년치 읽습니다
   // 기관 대량보유보고서는 보유비율을 담은 해석(rv)이 있어야 합니다
   const needBig = r => { const d = co.docs[r.n]; return d && !d.err && ((r.k === 'big' && ctx.isInst_(r.f) && !d.rv) || (!d.r1 && (d.l || []).some(l => l.c === 'B'))); }; // 예전 해석 중 다시 볼 것
-  const need = co.rows.filter(r => (r.k !== 'plan' ? r.d >= since : r.d >= planFrom) && (needD(co.docs[r.n]) || needBig(r)));
+  const needPl = r => { const d = co.docs[r.n]; return r.k === 'plan' && d && !d.err && d.pv !== ctx.PV_PLAN; }; // 예전 방식으로 읽은 거래계획
+  const need = co.rows.filter(r => (r.k !== 'plan' ? r.d >= since : r.d >= planFrom) && (needD(co.docs[r.n]) || needBig(r) || needPl(r)));
   // 오늘 목록 쪽에서 이미 읽은 원문은 다시 받지 않습니다(매도 줄까지 담긴 해석일 때만).
   const ds = ctx.store_('docs');
   const rest = [];
   need.forEach(r => {
     const e = ds.get('d:' + r.n);
     const bigOk = r.k !== 'big' || (e && e.v === 4);
-    if (e && !e.err && bigOk && (e.t === 'plan' || (Array.isArray(e.l) && (e.s === 1 || e.n === e.l.length)))) co.docs[r.n] = compact(e);
+    if (e && !e.err && bigOk && ((e.t === 'plan' && e.v === ctx.PV_PLAN) || (Array.isArray(e.l) && (e.s === 1 || e.n === e.l.length)))) { planDiff(name, r, co.docs[r.n], e); co.docs[r.n] = compact(e); }
     else rest.push(r);
   });
   try {
@@ -363,7 +365,7 @@ function buildCompany(ctx, meta, x, today, ok) {
       chunk.forEach(r => {
         const t = texts[r.n];
         if (t == null) { const o = co.docs[r.n]; co.docs[r.n] = { err: (o && o.err || 0) + 1 }; return; }
-        co.docs[r.n] = compact(ctx.parseDoc_(r.nm, t));
+        const pd = ctx.parseDoc_(r.nm, t); planDiff(name, r, co.docs[r.n], pd); co.docs[r.n] = compact(pd);
         out.read++;
       });
     }
@@ -372,7 +374,7 @@ function buildCompany(ctx, meta, x, today, ok) {
     log('원문 오류', name, e.message);
   }
   co.full = co.rows.filter(r => r.k !== 'plan' && r.d >= since).every(r => !needD(co.docs[r.n])) && co.trl.every(t => !needD(co.trd[t.n]));
-  out.plFull = co.rows.filter(r => r.k === 'plan' && r.d >= planFrom).every(r => !needD(co.docs[r.n]));
+  out.plFull = co.rows.filter(r => r.k === 'plan' && r.d >= planFrom).every(r => !needD(co.docs[r.n]) && !needPl(r));
   wj(f, co);
   out.touched = true; out.full = co.full;
   return out;
@@ -380,8 +382,13 @@ function buildCompany(ctx, meta, x, today, ok) {
 
 const isTr = nm => { const s = String(nm || '').replace(/\s+/g, ''); return s.indexOf('자기주식취득결정') >= 0 || s.indexOf('자기주식취득신탁계약체결결정') >= 0; };
 
+// 거래계획을 다시 읽어 종류·수량이 바뀐 것을 기록합니다(예전 해석 오류 확인용).
+function planDiff(name, r, old, nw) {
+  if (!old || !old.pl || !nw || nw.t !== 'plan') return;
+  if (old.pl.c !== nw.c || old.pl.q !== nw.q) log('거래계획 다시 읽음', name, r.d, r.f, `${old.pl.typ} ${old.pl.q} → ${nw.typ} ${nw.q}`);
+}
 function compact(d) {
-  if (d.t === 'plan') return { pl: { c: d.c, typ: d.typ || '', q: d.q || null, per: d.per || '', who: (d.who || []).slice(0, 4), amt: d.amt || null } };
+  if (d.t === 'plan') return { pv: d.v, pl: { c: d.c, typ: d.typ || '', q: d.q || null, per: d.per || '', who: (d.who || []).slice(0, 4), amt: d.amt || null } };
   const o = { l: (d.l || []).filter(l => !(l.c === 'B' && /(선택권|청구권|행사|인수권|전환)/.test(l.r || ''))).map(l => ({ c: l.c, d: l.d, w: l.w, q: l.q, p: l.p, b: l.b })), r1: 1 };
   if (d.fund && d.fund.loan) o.f = d.fund;
   if (d.t === 'big') { o.rv = 1; if (d.ratio) o.ratio = d.ratio; }

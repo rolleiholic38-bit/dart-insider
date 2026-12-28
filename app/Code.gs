@@ -243,7 +243,7 @@ function runRefresh_(ymd, budget) {
   return out;
 }
 
-var PV_PLAN = 6; // 거래계획보고서 해석 버전
+var PV_PLAN = 7; // 거래계획보고서 해석 버전 (7: '직전 6개월 세부거래내역' 표를 계획으로 읽지 않음)
 var PV_BIG = 4;  // 대량보유보고서 해석 버전(취득자금 조성내역 추가)
 var PV_MX = 3;  // 최대주주등소유주식변동신고서 해석 버전(표 맨 위 성명 읽기)
 function docVer_(t) { return t === 'plan' ? PV_PLAN : t === 'big' ? PV_BIG : t === 'mx' ? PV_MX : PV; }
@@ -500,6 +500,9 @@ function planDates_(per, fallback) {
 }
 function planAdd_(rows, docs, list, ymd, price, shares) {
   var o = { buy: 0, gift: 0, buyPct: 0, giftPct: 0, top: 0, topW: '' }, per = {};
+  // 같은 증여를 주는 쪽·받는 쪽이 다 계획을 내면 주는 쪽만, 받는 쪽만 냈으면 받는 쪽 계획을 셉니다.
+  var giveQ = {};
+  (rows || []).forEach(function (r) { var d = r.k === 'plan' && docs.get('d:' + r.n); if (d && !d.err && d.t === 'plan' && d.c === 'G' && !/수증|\(\+\)/.test(d.typ || '')) giveQ[d.q] = 1; });
   (rows || []).forEach(function (r) {
     if (r.k !== 'plan') return;
     var d = docs.get('d:' + r.n);
@@ -507,7 +510,7 @@ function planAdd_(rows, docs, list, ymd, price, shares) {
     var pd = planDates_(d.per, r.d);
     if (pd.b ? pd.b < ymd : r.d < ymdShift_(ymd, -60)) return; // 끝난 계획
     var isG = d.c === 'G';
-    if (isG && /수증|\(\+\)/.test(d.typ || '')) return; // 받는 쪽 계획은 세지 않음
+    if (isG && /수증|\(\+\)/.test(d.typ || '') && giveQ[d.q]) return; // 주는 쪽 계획이 따로 있으면 받는 쪽은 세지 않음
     var who = (d.who && d.who.length ? d.who : [r.f]).map(personKey_);
     var used = 0;
     (list || []).forEach(function (e) {
@@ -955,7 +958,7 @@ var INST_RE = /(자산운용|투자운용|투자자문|운용\s*(주식회사|\(
 var INST_EN_RE = /(\bPLC\b|\bLimited\b|\bLtd\.?|\bL\.?L\.?C\.?|\bL\.?P\.?$|\bTrust\b|Investors?\b|Investments?\b|Management|\bPartners,?\s*L\.?P|피엘씨|리미티드|엘엘씨|엘피$|트러스트|인베스터스|인베스트먼트|매니지먼트|펀드)/i;
 var BIZ_RE = /(Holdings?|Corporation|Corp\.?|Co\.,?\s*Ltd|홀딩스|코퍼레이션|컴퍼니|주식회사$)/i;
 var LEI_RE = /^[0-9A-Z]{18}[0-9]{2}$/;
-var INST_V = 7; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 8; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;
@@ -1072,8 +1075,9 @@ function parsePlan_(tables, xml) {
   var plan = planTable_(tables);
   if (plan) {
     if (plan.q) info.q = plan.q;
-    if (plan.amt) info.amt = plan.amt;
-    if (plan.p) info.p = plan.p;
+    // 계획 표에 단가·금액이 없으면(증여 등) 다른 표(직전 거래내역)에서 읽은 값을 쓰지 않습니다.
+    info.amt = plan.amt || null;
+    info.p = plan.p || null;
     if (plan.typ) info.typ = plan.typ;
     if (plan.per) info.per = plan.per;
     if (plan.who && plan.who.length) info.who = plan.who.slice(0, 8);
@@ -1305,6 +1309,12 @@ function finJson_(resp) {
 
 /** 거래계획 표: 머리행(거래방법·특정증권등의 수 …)을 찾아 아래 줄들을 오른쪽 끝에 맞춰 읽습니다(왼쪽 칸은 여러 줄 합침). */
 function planTable_(tables) {
+  // 계획 표("(2) 거래수량 및 거래금액")에는 거래개시일이 있고, 같은 칸 구성의 "직전 6개월간 세부거래내역" 표에는 거래일만 있습니다.
+  // 먼저 거래개시일이 있는 표만 보고, 없을 때만 거래일 칸이 없는 표를 봅니다.
+  var r1 = planTable0_(tables, true);
+  return r1 || planTable0_(tables, false);
+}
+function planTable0_(tables, needStart) {
   var best = null;
   tables.forEach(function (rows) {
     if (best) return;
@@ -1312,6 +1322,8 @@ function planTable_(tables) {
       var hd = rows[h].map(function (c) { return c.replace(/\s+/g, ''); });
       var iM = idxOf_(hd, /^거래방법/), iQ = idxOf_(hd, /수\(주식수\)|^특정증권등의수/);
       if (iM < 0 || iQ < 0) continue;
+      var hasStart = idxOf_(hd, /거래개시일/) >= 0, hasDay = idxOf_(hd, /^거래일/) >= 0;
+      if (needStart ? !hasStart : hasDay) continue;
       var iK = idxOf_(hd, /종류/), iP = idxOf_(hd, /단가/), iA = idxOf_(hd, /^거래금액/);
       var iS = idxOf_(hd, /거래개시일/), iE = idxOf_(hd, /거래종료일/), iN = idxOf_(hd, /^비고/);
       var W = hd.length, out = { q: 0, amt: 0, p: null, typ: '', per: '', methods: {}, who: [] }, any = false;

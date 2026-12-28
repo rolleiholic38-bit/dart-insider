@@ -125,6 +125,7 @@ td.n{text-align:end;white-space:nowrap}
 td a{color:inherit}
 .demo{background:var(--warn);color:#000;font-size:13px;padding:6px 14px}
 @media (prefers-reduced-motion:no-preference){.spin{animation:sp 1s linear infinite;display:inline-block}@keyframes sp{to{transform:rotate(360deg)}}}
+.plb{padding:6px 0;border-bottom:1px solid var(--line);word-break:keep-all;overflow-wrap:anywhere}.plb .sub{font-size:12.5px;margin-top:2px}
 </style>
 </head>
 <body>
@@ -317,7 +318,7 @@ function card(it) {
       <div class="tags">${tags.join('')}</div>
       ${lines}
       ${it.err ? '<div class="ln est">원문을 읽지 못했어요. 원문 버튼으로 확인해 주세요.</div>' : ''}
-      <div class="acts"><button data-cc="${esc(it.cc)}" data-nm="${esc(it.corp)}">상세 일정</button>${it.group ? '' : `<a href="${url}" target="_blank" rel="noopener">원문</a>`}<button class="pfb" data-code="${esc(it.code)}" data-nm="${esc(it.corp)}" data-cap="${esc(it.cap || '')}" data-at="${esc(it.capAt || '')}">종목설명</button></div>
+      <div class="acts"><button data-cc="${esc(it.cc)}" data-nm="${esc(it.corp)}" data-sc="${esc(it.code || '')}">상세 일정</button>${it.group ? '' : `<a href="${url}" target="_blank" rel="noopener">원문</a>`}<button class="pfb" data-code="${esc(it.code)}" data-nm="${esc(it.corp)}" data-cap="${esc(it.cap || '')}" data-at="${esc(it.capAt || '')}">종목설명</button></div>
     </div>
     <div class="r">
       ${it.capAt ? `<span class="src">네이버 금융 ${esc(it.capAt)} 기준</span>` : ''}
@@ -495,6 +496,28 @@ document.querySelectorAll('.chip[data-f]').forEach(b => b.onclick = () => {
 });
 
 let dlgTok = 0;
+// 상세 일정: 종목검색 3년 자료가 다 모인 종목이면 3년으로, 아니면 2년 일정으로
+async function openDetail(cc, nm, sc) {
+  if (sc && /^\d{6}$/.test(sc)) {
+    const [s, d2] = await Promise.all([getJson('data/s/' + sc + '.json'), call('getSchedule', cc, fromIn($('day').value)).catch(() => null)]);
+    if (s && s.ready) {
+      // 3년 자료가 오늘 공시를 아직 못 담았으면 2년 일정에서 빠진 것만 더합니다.
+      if (d2 && !d2.pending) {
+        const key = e => e.n + '|' + e.c + '|' + e.d + '|' + (e.q || '');
+        const have = new Set(s.events.map(key));
+        (d2.events || []).filter(e => !have.has(key(e)) && !s.events.some(x => x.n === e.n)).forEach(e => {
+          s.events.push(e);
+          const m = s.months.find(o => o.m === String(e.d).slice(0, 6));
+          if (m && e.c !== 'R') { if (e.c === 'T') { m.tr = (m.tr || 0) + (e.amt || 0); m.trn = (m.trn || 0) + 1; } else m[e.c === 'B' ? 'buy' : e.c === 'S' ? 'sell' : 'gift'] += e.amt || 0; if (e.c === 'B') s.buy += e.amt || 0; else if (e.c === 'S') s.sell += e.amt || 0; else if (e.c === 'G') s.gift += e.amt || 0; }
+        });
+        s.events.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
+        (d2.plans || []).forEach(p => { if (!(s.plans || []).some(x => x.n === p.n)) (s.plans = s.plans || []).push(p); });
+      }
+      return openStock(sc, nm, s);
+    }
+  }
+  return openSch(cc, nm);
+}
 async function openSch(cc, nm) {
   const tok = ++dlgTok;
   $('schT').textContent = nm + ' 2년 매수·증여 일정';
@@ -531,7 +554,7 @@ function ratioTxt(e) {
 
 function planBox(pl) {
   if (!pl || !pl.length) return '';
-  return `<h3>예정된 거래계획</h3><table><tbody>${pl.map(p => `<tr><td><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(p.n)}" target="_blank" rel="noopener">${esc(p.per || (p.d.slice(2, 4) + '.' + p.d.slice(4, 6) + '.' + p.d.slice(6) + ' 제출'))}</a></td><td>${esc((p.who || []).join(', '))}</td><td><b style="color:${p.c === 'G' ? 'var(--gift)' : 'var(--acc)'}">${esc(p.typ || (p.c === 'G' ? '증여' : '매수') + ' 계획')}</b>${p.q ? ' ' + sh(p.q) : ''}</td><td class="n">${p.amt ? won(p.amt) + (p.est ? '<span class="est">*</span>' : '') : ''}</td></tr>`).join('')}</tbody></table><div class="msg">아직 거래 전이라 그래프에는 계획 기간 위에 빈 박스로 그렸어요. 실제로 거래하면 채워진 막대로 바뀌어요.</div>`;
+  return `<h3>예정된 거래계획</h3>${pl.map(p => `<div class="plb"><div><b style="color:${p.c === 'G' ? 'var(--gift)' : 'var(--acc)'}">${esc(p.typ || (p.c === 'G' ? '증여' : '매수') + ' 계획')}</b>${p.q ? ' ' + sh(p.q) : ''}${p.amt ? ` · <b>${won(p.amt)}</b>${p.est ? '<span class="est">*</span>' : ''}` : ''}</div><div class="sub"><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(p.n)}" target="_blank" rel="noopener">${esc(p.per || (p.d.slice(2, 4) + '.' + p.d.slice(4, 6) + '.' + p.d.slice(6) + ' 제출'))}</a></div>${(p.who || []).length ? `<div class="sub">${esc(p.who.join(', '))}</div>` : ''}</div>`).join('')}<div class="msg">아직 거래 전이라 그래프에는 계획 기간 위에 빈 박스로 그렸어요. 실제로 거래하면 채워진 막대로 바뀌어요.</div>`;
 }
 
 let pxRo = null;
@@ -604,7 +627,9 @@ function drawPx(s) {
       const x0 = X(t(p.a)), x1 = Math.max(X(t(p.b) + 86400000), x0 + 6);
       const h = Math.max(6, p.amt / mx * BH), col = p.c === 'G' ? 'var(--gift)' : 'var(--acc)';
       g += `<rect x="${x0.toFixed(1)}" y="${(bB - h).toFixed(1)}" width="${(x1 - x0).toFixed(1)}" height="${h.toFixed(1)}" rx="2" style="fill:none;stroke:${col};stroke-width:1.6"><title>${esc(p.typ || (p.c === 'G' ? '증여' : '매수') + ' 계획')} ${p.q ? sh(p.q) : ''} ${won(p.amt)} (아직 거래 전)</title></rect>`;
-      g += `<text x="${((x0 + x1) / 2).toFixed(1)}" y="${(bB - h - 4).toFixed(1)}" text-anchor="middle" style="fill:${col};font-size:10px">계획${p.amt ? ' ' + won(p.amt) : ''}</text>`;
+      { const lx = (x0 + x1) / 2, ltx = '계획' + (p.amt ? ' ' + won(p.amt) : ''), lw = ltx.length * 6.5; // 오른쪽 끝에서 잘리지 않게
+        const anc = lx + lw / 2 > W - 2 ? 'end' : lx - lw / 2 < L ? 'start' : 'middle', ax = anc === 'end' ? Math.min(x1, W - 2) : anc === 'start' ? Math.max(x0, L) : lx;
+        g += `<text x="${ax.toFixed(1)}" y="${(bB - h - 4).toFixed(1)}" text-anchor="${anc}" style="fill:${col};font-size:10px">${ltx}</text>`; }
     });
     if (t(s.ymd) < tb - 86400000) { const xt = X(t(s.ymd) + 86400000); g += `<line x1="${xt.toFixed(1)}" x2="${xt.toFixed(1)}" y1="${pT}" y2="${bB}" style="stroke:var(--mute);stroke-width:1"/><text x="${(xt + 3).toFixed(1)}" y="${pT + 10}" style="fill:var(--mute);font-size:10px">오늘</text>`; }
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -659,7 +684,7 @@ function openFail() {
 $('stat').addEventListener('click', ev => { if (ev.target.id === 'failLink') { ev.preventDefault(); openFail(); } });
 
 $('list').addEventListener('click', ev => {
-  const b = ev.target.closest('button[data-cc]'); if (b) return openSch(b.dataset.cc, b.dataset.nm);
+  const b = ev.target.closest('button[data-cc]'); if (b) return openDetail(b.dataset.cc, b.dataset.nm, b.dataset.sc);
   const p = ev.target.closest('button[data-code]'); if (p) openPf(p.dataset.code, p.dataset.nm, p.dataset.cap, p.dataset.at);
 });
 $('schX').onclick = () => $('sch').close();
@@ -685,13 +710,13 @@ async function suggest() {
   box.innerHTML = hit.length ? hit.slice(0, 12).map(([, x]) => `<button role="option" data-sc="${esc(x[1])}" data-nm="${esc(x[0])}"><span>${esc(x[0])} <span class="sub">${esc(x[1])}</span></span><span class="sub">${esc(x[2] || '')}${x[3] ? '' : ' · 모으는 중'}</span></button>`).join('')
     : '<div class="msg">맞는 종목이 없어요.</div>';
 }
-async function openStock(sc, nm) {
+async function openStock(sc, nm, pre) {
   const tok = ++dlgTok;
   $('qs').hidden = true; $('q').blur();
   $('schT').textContent = nm + ' 3년 주가·내부자 거래';
   $('schB').innerHTML = '<div class="msg">불러오는 중…</div>';
   if ($('sch').showModal) $('sch').showModal(); else $('sch').setAttribute('open', '');
-  const s = await getJson('data/s/' + sc + '.json');
+  const s = pre || await getJson('data/s/' + sc + '.json');
   if (tok !== dlgTok) return;
   if (!s) { $('schB').innerHTML = '<div class="msg">이 종목 자료를 아직 만들지 못했어요. 조금 뒤 다시 찾아 주세요.</div>'; return; }
   const KIND = { B: ['매수', 'color:var(--acc)'], S: ['매도', 'color:#2f6fde'], G: ['증여', 'color:var(--gift)'], T: ['자사주', 'color:var(--tr)'] };

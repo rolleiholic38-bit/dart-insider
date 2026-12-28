@@ -1,2 +1,2 @@
-https://navercomp.wisereport.co.kr/v2/company/c1050001.aspx?cmp_cd=005930 id="termTrendItem" getConsensusTable2() flag:'4' flag: '4'
-https://navercomp.wisereport.co.kr/company/ajax/c1050001_data.aspx?flag=3&cmp_cd=005930&finGubun=MAIN&frq=0&sDT=20261224&chartType=svg
+https://navercomp.wisereport.co.kr/company/ajax/c1050001_data.aspx?flag=4&cmp_cd=005930&finGubun=MAIN&frq=0&sDT=20261224&yymm=202712&acc_cd=122700&chartType=svg
+https://navercomp.wisereport.co.kr/company/ajax/cF5002.aspx?cmp_cd=005930&dt=20261224&yymm=202712&frq=Y&acc_cd=122700&fingubun=MAIN&chartType=svg

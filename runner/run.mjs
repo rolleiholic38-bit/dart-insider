@@ -108,6 +108,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   const ctx = loadApp();
   try {
     const { ymd, out } = runOnce(ctx, process.env.YMD);
+    { const V = out.verify || []; const bad = V.filter(v => v.ok === false); console.log(`[검증] ${ymd} 공시 ${V.length}건 · 일치 ${V.filter(v => v.ok).length} · 다름 ${bad.length} · 대조 줄 없음 ${V.filter(v => v.ok == null).length}`); bad.slice(0, 15).forEach(v => console.log('[검증 다름]', v.corp, v.k, v.flr, v.n, v.why)); }
     console.log(`done ${ymd}: ${out.items.length} items`);
     { // DEBUG_CODE가 없으면 runner/debug.txt에 적힌 종목코드를 정기 실행에서도 찍어 봅니다.
       let codes = process.env.DEBUG_CODE ? [process.env.DEBUG_CODE] : [];

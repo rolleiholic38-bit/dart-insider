@@ -646,7 +646,14 @@ function valTbl(pf) {
   return `<h3>PER · PBR <span class="sub">(배)</span></h3><table><thead><tr><th>기간</th><th style="text-align:end">PER</th><th style="text-align:end">PBR</th></tr></thead><tbody>${rows.map(r => `<tr${r.now ? ' style="font-weight:700"' : ''}><td>${esc(r.t)}</td><td class="n">${f(r.per)}</td><td class="n">${f(r.pbr)}</td></tr>`).join('')}</tbody></table>`;
 }
 
-async function openPf(code, nm, cap0, at0) {
+$('schB').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-pfsc]'); if (b) { const sc = b.dataset.pfsc, nm = b.dataset.nm; return openPf(sc, nm, '', '', () => openStock(sc, nm)); }
+  if (ev.target.closest('button[data-pfback]') && pfBack) return pfBack();
+});
+let pfBack = null;
+async function openPf(code, nm, cap0, at0, back) {
+  pfBack = back || null;
+  const backBtn = back ? '<div class="kv"><button data-pfback="1">← 주가·내부자 거래로</button></div>' : '';
   const tok = ++dlgTok;
   $('schT').textContent = nm + ' 종목설명';
   $('schB').innerHTML = '<div class="msg">불러오는 중…</div>';
@@ -657,14 +664,18 @@ async function openPf(code, nm, cap0, at0) {
     if (r && !r.cap && cap0) { r.cap = Number(cap0); r.at = at0; }
     const pf = r && r.pf;
     const link = `<a href="https://finance.naver.com/item/main.naver?code=${encodeURIComponent(code)}" target="_blank" rel="noopener">네이버 증권에서 보기</a>`;
-    if (!pf || (!pf.sum.length && !pf.per.length)) { $('schB').innerHTML = `<div class="msg">네이버 증권에서 ${esc(code)} 종목 내용을 읽지 못했어요${r && r.note ? ' (' + esc(r.note) + ')' : ''}. ${link}</div>`; return; }
+    if (!pf || (!pf.sum.length && !pf.per.length)) {
+      if (!sDesc) try { [sDesc] = await Promise.all([getJson('data/s/desc.json'), loadIdx()]); } catch (e) {}
+      const d0 = sDesc && sDesc[code];
+      if (d0) { $('schB').innerHTML = `${backBtn}<h3>기업개요</h3><ul class="sum">${String(d0).split(/(?<=[.다음])\s+/).filter(Boolean).slice(0, 6).map(t => '<li>' + esc(t) + '</li>').join('')}</ul><div class="msg">실적·리포트는 아직 받는 중이에요. 시가총액이 큰 종목부터 차례로 채우고 있어요. ${link}</div>`; return; }
+      $('schB').innerHTML = `${backBtn}<div class="msg">네이버 증권에서 ${esc(code)} 종목 내용을 읽지 못했어요${r && r.note ? ' (' + esc(r.note) + ')' : ''}. ${link}</div>`; return; }
     const v = x => x == null ? '-' : x.toLocaleString('ko-KR');
     const tbl = (from, to) => {
       const rows = [];
       for (let i = from; i < to && i < pf.per.length; i++) rows.push(`<tr><td>${esc(pf.per[i])}</td><td class="n${pf.rev[i] < 0 ? ' neg' : ''}">${v(pf.rev[i])}</td><td class="n${pf.op[i] < 0 ? ' neg' : ''}">${v(pf.op[i])}</td></tr>`);
       return rows.length ? `<table><thead><tr><th>기간</th><th style="text-align:end">매출액</th><th style="text-align:end">영업이익</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '<div class="msg">자료가 없어요.</div>';
     };
-    $('schB').innerHTML = `<div class="kv">${r.sector ? '<b>' + esc(r.sector) + '</b> · ' : ''}당일 시총 <b>${won(r.cap)}</b>${r.at ? ' <span class="sub">(' + esc(r.at) + ' 기준)</span>' : ''}</div>
+    $('schB').innerHTML = `${backBtn}<div class="kv">${r.sector ? '<b>' + esc(r.sector) + '</b> · ' : ''}${r.cap ? '' : ''}당일 시총 <b>${won(r.cap)}</b>${r.at ? ' <span class="sub">(' + esc(r.at) + ' 기준)</span>' : ''}</div>
       <h3>기업개요</h3>${pf.sum.length ? '<ul class="sum">' + pf.sum.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '<div class="msg">기업개요가 없어요.</div>'}
       <h3>연간 실적 <span class="sub">(억원)</span></h3>${tbl(0, pf.na)}
       <h3>분기 실적 <span class="sub">(억원)</span></h3>${tbl(pf.na, pf.per.length)}
@@ -726,7 +737,7 @@ async function openStock(sc, nm, pre) {
     <td>${e.c === 'R' ? ratioTxt(e) : `<b style="${KIND[e.c][1]}">${KIND[e.c][0]}</b> ${e.q ? sh(e.q) : ''}${e.x > 1 ? ` <span class="sub">(${sh(e.u)}×${e.x}건)</span>` : ''}`}${e.p ? '<br><span class="sub">@' + Math.round(e.p).toLocaleString('ko-KR') + '</span>' : ''}<br><span class="sub">${esc(e.src)}</span></td>
     <td class="n">${e.c === 'R' ? '' : won(e.amt)}${e.est ? '<span class="est">*</span>' : ''}${e.loan ? `<br><span class="lo">(차입금 ${won(e.loan)})</span>${e.lenders && e.lenders.length ? '<br><span class="sub">' + esc(e.lenders.join(', ')) + '</span>' : ''}` : ''}</td></tr>`).join('');
   const wait = !s.ready ? `<div class="kv est" style="font-size:14px;margin:4px 0 8px"><b>내부자 공시를 아직 다 읽지 못한 종목이에요${s.all ? ` (${s.done}/${s.all}건 읽음)` : ''}.</b> 지금 보이는 막대와 표는 일부이고, 매수·매도·증여가 없다는 뜻이 아니에요. 시가총액이 큰 종목부터 차례로 채우는 중이에요.${sIdx && sIdx.total ? ` (현재 ${sIdx.ready}/${sIdx.total}종목 완료)` : ''}</div>` : '';
-  $('schB').innerHTML = `${s.ready ? `<div class="kv">${s.mkt ? esc(s.mkt) + ' · ' : ''}최근 3년 매수 <b>${won(s.buy)}</b> · 매도 <b>${won(s.sell)}</b> · 증여 <b>${won(s.gift)}</b>${s.loan ? ` · <span class="lo">차입금 매수 ${won(s.loan)}</span>` : ''}</div>` : ''}
+  $('schB').innerHTML = `<div class="kv" style="display:flex;gap:6px;flex-wrap:wrap"><button data-pfsc="${esc(sc)}" data-nm="${esc(nm)}">종목설명 보기</button></div>${s.ready ? `<div class="kv">${s.mkt ? esc(s.mkt) + ' · ' : ''}최근 3년 매수 <b>${won(s.buy)}</b> · 매도 <b>${won(s.sell)}</b> · 증여 <b>${won(s.gift)}</b>${s.loan ? ` · <span class="lo">차입금 매수 ${won(s.loan)}</span>` : ''}</div>` : ''}
     ${wait}
     ${s.trN ? `<div class="kv">자사주 취득결정·신탁계약 <b style="color:var(--tr)">${s.trN}건</b>${s.tr ? ' · <b>' + won(s.tr) + '</b>' : ''}</div>` : ''}
     ${planBox(s.plans = (s.plans || []).filter(p => !p.done))}

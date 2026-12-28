@@ -25,6 +25,10 @@ on:
         description: '점검용 접수번호'
         required: false
         default: ''
+      biz:
+        description: '사업의 내용 점검용 종목코드'
+        required: false
+        default: ''
       ymd:
         description: '다시 읽을 날짜(예: 20261224). 비우면 오늘'
         required: false
@@ -71,6 +75,7 @@ jobs:
           DEBUG_CODE: ${{ github.event.inputs.debug_code }}
           DEBUG_FROM: ${{ github.event.inputs.debug_from }}
           DEBUG_DOC: ${{ github.event.inputs.debug_doc }}
+          BIZ: ${{ github.event.inputs.biz }}
       - name: 자료 저장
         if: always()
         uses: actions/cache/save@v4

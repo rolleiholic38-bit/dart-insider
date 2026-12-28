@@ -73,6 +73,28 @@ export function runOnce(ctx, ymdArg) {
   return { ymd, out };
 }
 
+// 사업보고서 "사업의 내용" 점검: BIZ=종목코드,종목코드 → 최근 두 해 사업보고서의 II장 글을 로그로
+function debugBiz(ctx, codes) {
+  const meta = JSON.parse(readFileSync(path.join(G.STORE, 'search', 'meta.json'), 'utf8'));
+  for (const sc of codes) {
+    const x = (meta.list || []).find(y => y[0] === sc); if (!x) { console.log('biz 없음', sc); continue; }
+    const j = ctx.dartJson_('list.json', { corp_code: x[1], bgn_de: '20240101', end_de: ctx.ymd_(new Date()), pblntf_detail_ty: 'A001', page_count: 20 });
+    const reps = (j.list || []).filter(r => /^사업보고서/.test(r.report_nm.replace(/\[.*?\]/g, '').trim())).slice(0, 2);
+    console.log('biz list', sc, x[2], JSON.stringify(reps.map(r => [r.rcept_no, r.report_nm])));
+    const texts = ctx.fetchDocs_(reps.map(r => r.rcept_no));
+    reps.forEach(r => {
+      const t = texts[r.rcept_no] || '';
+      const plain = t.replace(/<TABLE[\s\S]*?<\/TABLE>/gi, ' [표] ').replace(/<[^>]+>/g, '\n').replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n');
+      const a = plain.search(/II\.\s*사업의\s*내용/g), a2 = plain.indexOf('사업의 내용', a + 10);
+      const st = plain.search(/\n\s*1\.\s*사업의\s*개요/);
+      const en = plain.search(/III\.\s*재무에\s*관한\s*사항/);
+      const sec = plain.slice(st > 0 ? st : a, en > st ? en : undefined);
+      console.log('biz sec', r.rcept_no, t.length, 'sec', sec.length);
+      sec.slice(0, 14000).split('\n').forEach(line => { if (line.trim()) console.log('biz txt', r.rcept_no, line.trim().slice(0, 400)); });
+    });
+  }
+}
+
 function debugItem(ctx, ymd, code) {
   if (process.env.DEBUG_DOC) {
     const ns = process.env.DEBUG_DOC.split(/[,\s]+/).filter(Boolean), texts = ctx.fetchDocs_(ns);
@@ -152,6 +174,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     { const V = out.verify || []; const bad = V.filter(v => v.ok === false); console.log(`[검증] ${ymd} 공시 ${V.length}건 · 일치 ${V.filter(v => v.ok).length} · 다름 ${bad.length} · 대조 줄 없음 ${V.filter(v => v.ok == null).length}`); bad.slice(0, 15).forEach(v => console.log('[검증 다름]', v.corp, v.k, v.flr, v.n, v.why)); }
     console.log(`done ${ymd}: ${out.items.length} items`);
     try { fixCases(ctx); } catch (e) { console.log('[고친 사례] 오류', e.message); }
+    if (process.env.BIZ) { try { debugBiz(ctx, process.env.BIZ.split(/[,\s]+/).filter(Boolean)); } catch (e) { console.log('biz 오류', e.message); } }
     { // DEBUG_CODE가 없으면 runner/debug.txt에 적힌 종목코드를 정기 실행에서도 찍어 봅니다.
       let codes = process.env.DEBUG_CODE ? [process.env.DEBUG_CODE] : [];
       if (!codes.length && existsSync(path.join(HERE, 'debug.txt'))) codes = readFileSync(path.join(HERE, 'debug.txt'), 'utf8').split(/\s+/).filter(Boolean);
@@ -180,9 +203,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       const keep = path.join(G.STORE, 'pfkeep'); mkdirSync(keep, { recursive: true });
       const res2 = ctx.store_('result'), need = new Set();
       for (const k of G.sheetKeys('result')) { const v = res2.get(k); ((v && v.items) || []).forEach(i => { if (i.code && !existsSync(path.join(keep, i.code + '.json')) && !G.CacheService.getScriptCache().get('pf7:' + i.code)) need.add(i.code); }); }
-      const until2 = Date.now() + 3 * 60000; let got = 0;
+      // 종목검색에서도 종목설명을 볼 수 있게: 카드 종목 다음으로, 상장 종목을 시가총액 순서로 조금씩 받습니다.
+      let nAll = 0;
+      try { const meta0 = JSON.parse(readFileSync(path.join(G.STORE, 'search', 'meta.json'), 'utf8')); (meta0.list || []).forEach(x => { if (x[0] && !existsSync(path.join(keep, x[0] + '.json')) && !need.has(x[0]) && !G.CacheService.getScriptCache().get('pf7:' + x[0])) { need.add(x[0]); nAll++; } }); } catch (e) {}
+      const until2 = Date.now() + Number(process.env.PF_MIN || 4) * 60000; let got = 0;
       for (const code of need) { if (Date.now() > until2) break; try { ctx.getProfile(code); got++; } catch (e) {} }
-      console.log(`종목설명 새로 받기 ${got}/${need.size}`);
+      console.log(`종목설명 새로 받기 ${got}/${need.size} (종목검색용 남은 것 ${nAll})`);
     } catch (e) { console.log('종목설명 받기 오류', e.message); }
     // 거시지표(12MF EPS 상향 종목 비율): 네이버 기업분석 컨센서스, OpenDART는 쓰지 않음
     try {

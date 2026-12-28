@@ -45,8 +45,8 @@ function debugItem(ctx, ymd, code) {
     ns.forEach(n => {
       const t = texts[n] || '';
       console.log('debug doc', n, t.length, (t.match(/<TABLE/gi) || []).length + '개 표');
-      ctx.titledTables_(t).forEach((tb, ti) => { if (tb.rows.some(c => c.some(x => /증여|수증|매수|매도|처분|취득/.test(x)))) { console.log('debug title', n, ti, JSON.stringify(tb.title.slice(-60))); tb.rows.slice(0, 10).forEach(c => console.log('debug tbl', n, ti, JSON.stringify(c).slice(0, 260))); } });
-      const d = ctx.parseDoc_('임원ㆍ주요주주특정증권등소유상황보고서', t);
+      ctx.titledTables_(t).forEach((tb, ti) => { if (tb.rows.some(c => c.some(x => /증여|수증|매수|매도|처분|취득|증감/.test(x)))) { console.log('debug title', n, ti, JSON.stringify(tb.title.slice(-60))); tb.rows.slice(0, 7).forEach(c => console.log('debug tbl', n, ti, JSON.stringify(c).slice(0, 260))); } });
+      const d = ctx.parseDoc_(/주식등의\s*대량보유/.test(t) ? '주식등의대량보유상황보고서' : '임원ㆍ주요주주특정증권등소유상황보고서', t);
       console.log('debug parsed', n, JSON.stringify((d.l || []).map(l => l.c + ':' + l.r + ':' + l.q)).slice(0, 400), JSON.stringify(d.chk).slice(0, 300));
     });
   }

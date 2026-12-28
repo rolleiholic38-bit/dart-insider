@@ -776,20 +776,23 @@ async function openMacro() {
   if ($('sch').showModal) $('sch').showModal(); else $('sch').setAttribute('open', '');
   const [j, ph] = await Promise.all([getJson('data/macro/breadth.json'), getJson('data/macro/photo.json')]);
   if (tok !== dlgTok) return;
-  const photo = (ph && ph.pts) || [];
+  const photo0 = (ph && ph.pts) || [];
   if (!j || (!j.daily.length && !j.monthly.length)) { $('schB').innerHTML = '<div class="msg">아직 첫 값을 모으는 중이에요. 정기 업데이트가 종목마다 컨센서스를 읽고 나면 보여요.</div>'; return; }
   const full = j.daily.filter(d => !d[3]);
   const ma = full.map((d, i) => { const w = full.slice(Math.max(0, i - 4), i + 1); return [d[0], w.reduce((a, x) => a + x[1], 0) / w.length, w.length]; });
   const last = ma[ma.length - 1], lastD = full[full.length - 1];
   const d8f = d => d.slice(2, 4) + '.' + d.slice(4, 6) + (d.length > 6 ? '.' + d.slice(6, 8) : '');
   const pts = j.monthly.map(m => [m[0] + '28', m[1]]);
+  // 직접 계산한 값이 있는 구간부터는 그 값만, 그 앞은 사진 근사치만 그려 한 줄로 잇습니다.
+  const cut = pts.length ? pts[0][0] : (ma.length ? ma[0][0] : '99999999');
+  const photo = photo0.filter(x => x[0] < cut);
   const all = photo.concat(pts, ma.map(x => [x[0], x[1]]));
   const peak = all.reduce((a, x) => (!a || x[1] > a[1] ? x : a), null);
   $('schB').innerHTML = `${last ? `<div class="kv" style="font-size:15px">${last[2] >= 5 ? '5일 평균' : `${last[2]}일 평균`} <b style="font-size:20px;color:${last[1] > 50 ? 'var(--acc)' : '#0F6E56'}">${last[1].toFixed(2)}%</b>${last[1] <= 50 ? ' <span style="background:#1D9E75;color:#fff;border-radius:4px;padding:0 6px;font-size:12px;font-weight:700">매수구간</span>' : ''} · ${d8f(last[0])} 기준 · 컨센서스 있는 ${lastD[2].toLocaleString('ko-KR')}종목</div>` : ''}
     ${peak ? `<div class="kv">보이는 기간 최고 ${peak[1].toFixed(1)}% (${d8f(peak[0])})</div>` : ''}
-    <div class="leg"><span><i style="background:#9aa0aa"></i>22.04~26.12 사진에서 읽은 근사치(FnGuide)</span><span><i style="background:var(--ink)"></i>월말 값(직접 계산)</span><span><i style="background:var(--acc)"></i>매일 값의 5일 평균</span><span><i style="background:#1D9E75;opacity:.35"></i>매수구간(50% 이하)</span></div>
+    <div class="leg">${photo.length ? `<span><i style="background:#9aa0aa"></i>${d8f(photo[0][0].slice(0, 6))}~${d8f(photo[photo.length - 1][0].slice(0, 6))} 사진에서 읽은 근사치(FnGuide)</span>` : ''}<span><i style="background:var(--ink)"></i>월말 값(직접 계산)</span><span><i style="background:var(--acc)"></i>매일 값의 5일 평균</span><span><i style="background:#1D9E75;opacity:.35"></i>매수구간(50% 이하)</span></div>
     <svg id="mcsvg" role="img" aria-label="이익 상향 종목 비율 추이" style="width:100%"></svg>
-    <div class="msg">12개월 선행 EPS 컨센서스가 3개월 전보다 오른 종목의 비율이에요. 50%보다 높으면 이익 전망을 올리는 종목이 더 많다는 뜻이고, 50% 이하는 매수구간으로 표시했어요. 자료는 네이버 기업분석(FnGuide 제공) 컨센서스이고, 12개월 선행 EPS는 이번 결산과 다음 결산 EPS를 남은 달 비율로 섞어 계산해요. 회색 점선(22.04~26.12)은 보내 주신 FnGuide 차트 사진에서 눈금에 맞춰 읽은 근사치예요(±1%p 정도 오차). 검은 점은 직접 계산한 월말 값(26.03부터)이고, 분홍 선은 매일 직접 계산한 값의 5일 평균이라 앞으로 자동으로 이어져요.</div>`;
+    <div class="msg">12개월 선행 EPS 컨센서스가 3개월 전보다 오른 종목의 비율이에요. 50%보다 높으면 이익 전망을 올리는 종목이 더 많다는 뜻이고, 50% 이하는 매수구간으로 표시했어요. 자료는 네이버 기업분석(FnGuide 제공) 컨센서스이고, 12개월 선행 EPS는 이번 결산과 다음 결산 EPS를 남은 달 비율로 섞어 계산해요. 회색 점선은 보내 주신 FnGuide 차트 사진에서 눈금에 맞춰 읽은 근사치예요(±1%p 정도 오차). 직접 계산한 월말 값(검은 점, 26.03부터)이 있는 구간부터는 그 값으로 이어 그렸고, 분홍 선은 매일 직접 계산한 값의 5일 평균이라 앞으로 자동으로 이어져요.</div>`;
   const svg = $('mcsvg'), W = svg.clientWidth || 340, H = 220, L = 34, R = 8, T = 10, B = 26;
   const t = d => Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8));
   const xs = all.map(x => t(x[0])), x0 = Math.min(...xs), x1 = Math.max(...xs, x0 + 86400000 * 30);
@@ -798,10 +801,12 @@ async function openMacro() {
   // 50% 이하 = 매수구간(옅은 초록 띠)
   let g = `<rect x="${L}" y="${Y(50).toFixed(1)}" width="${W - L - R}" height="${(Y(lo) - Y(50)).toFixed(1)}" style="fill:#1D9E75;opacity:.12"/><text x="${W - R - 4}" y="${(Y(lo) - 6).toFixed(1)}" text-anchor="end" style="fill:#0F6E56;font-size:11px;font-weight:700">매수구간 (50% 이하)</text>`;
   for (let v = Math.ceil(lo / 10) * 10; v <= hi; v += 10) g += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" style="stroke:var(--line)${v === 50 ? ';stroke:var(--mute);stroke-dasharray:4 3' : ''}"/><text x="${L - 4}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" style="fill:var(--mute);font-size:10px">${v}</text>`;
-  const d0 = new Date(x0); for (let y = d0.getUTCFullYear(), m = d0.getUTCMonth() + 1; ; m++) { if (m > 12) { m = 1; y++; } const v = Date.UTC(y, m - 1, 1); if (v > x1) break; if (v < x0 || (m - 1) % 3) continue; g += `<text x="${X(v).toFixed(1)}" y="${H - 8}" text-anchor="middle" style="fill:var(--mute);font-size:10px">${String(y).slice(2)}.${String(m).padStart(2, '0')}</text>`; }
+  // 날짜 눈금: 폭에 맞춰 3·6·12개월 간격
+  const nMon = (x1 - x0) / 86400000 / 30.4, per = nMon * 46 / (W - L - R), stepM = per <= 3 ? 3 : per <= 6 ? 6 : 12;
+  const d0 = new Date(x0); for (let y = d0.getUTCFullYear(), m = d0.getUTCMonth() + 1; ; m++) { if (m > 12) { m = 1; y++; } const v = Date.UTC(y, m - 1, 1); if (v > x1) break; if (v < x0 || (m - 1) % stepM) continue; g += `<text x="${X(v).toFixed(1)}" y="${H - 8}" text-anchor="middle" style="fill:var(--mute);font-size:10px">${String(y).slice(2)}.${String(m).padStart(2, '0')}</text>`; }
   const path = (arr, col, w) => arr.length ? `<path d="${arr.map((x, i) => (i ? 'L' : 'M') + X(t(x[0])).toFixed(1) + ' ' + Y(x[1]).toFixed(1)).join('')}" style="fill:none;stroke:${col};stroke-width:${w}"/>` : '';
   g += photo.length ? `<path d="${photo.map((x, i) => (i ? 'L' : 'M') + X(t(x[0])).toFixed(1) + ' ' + Y(x[1]).toFixed(1)).join('')}" style="fill:none;stroke:#9aa0aa;stroke-width:1.4;stroke-dasharray:4 2"><title>사진에서 읽은 근사치</title></path>` : '';
-  g += path(pts, 'var(--ink)', 1.4) + pts.map(x => `<circle cx="${X(t(x[0])).toFixed(1)}" cy="${Y(x[1]).toFixed(1)}" r="2.2" style="fill:var(--ink)"><title>${d8f(x[0].slice(0, 6))} 월말 ${x[1].toFixed(1)}%</title></circle>`).join('');
+  g += path(photo.length && pts.length ? [photo[photo.length - 1]].concat(pts) : pts, 'var(--ink)', 1.4) + pts.map(x => `<circle cx="${X(t(x[0])).toFixed(1)}" cy="${Y(x[1]).toFixed(1)}" r="2.2" style="fill:var(--ink)"><title>${d8f(x[0].slice(0, 6))} 월말 ${x[1].toFixed(1)}%</title></circle>`).join('');
   g += path(ma.map(x => [x[0], x[1]]), 'var(--acc)', 2) + ma.slice(-1).map(x => `<circle cx="${X(t(x[0])).toFixed(1)}" cy="${Y(x[1]).toFixed(1)}" r="3" style="fill:var(--acc)"/>`).join('');
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.height = H + 'px'; svg.innerHTML = g;
 }

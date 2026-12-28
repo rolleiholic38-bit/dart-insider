@@ -1,3 +1,1 @@
-https://navercomp.wisereport.co.kr/v2/company/c1050001.aspx?cmp_cd=005930 EPS 컨센서스
-https://comp.fnguide.com/SVO2/ASP/SVD_Consensus.asp?pGB=1&gicode=A005930&cID=&MenuYn=Y&ReportGB=&NewMenuID=108&stkGb=701 EPS json
-https://comp.fnguide.com/SVO2/ASP/SVD_Main.asp?pGB=1&gicode=A005930&cID=&MenuYn=Y&ReportGB=&NewMenuID=101&stkGb=701 EPS
+https://navercomp.wisereport.co.kr/v2/company/c1050001.aspx?cmp_cd=005930 cF5002 cF5001 c1050001_data

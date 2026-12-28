@@ -42,7 +42,7 @@ export function runOnce(ctx, ymdArg) {
 function debugItem(ctx, ymd, code) {
   if (process.env.DEBUG_DOC) {
     const n = process.env.DEBUG_DOC, t = ctx.fetchDocs_([n])[n] || '';
-    ctx.tables_(t).forEach((rows, ti) => { if (rows.some(c => c.some(x => /증여|수증/.test(x)))) rows.slice(0, 10).forEach(c => console.log('debug tbl', ti, JSON.stringify(c).slice(0, 300))); });
+    ctx.tables_(t).forEach((rows, ti) => { if (rows.some(c => c.some(x => /증여|수증|변동|취득|처분|사유/.test(x)))) rows.slice(0, 14).forEach(c => console.log('debug tbl', ti, JSON.stringify(c).slice(0, 300))); });
   }
   const r = ctx.store_('result').get('r:' + ymd);
   let it = (r.items || []).find(i => i.code === code);

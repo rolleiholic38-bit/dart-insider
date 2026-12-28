@@ -60,6 +60,7 @@ function debugItem(ctx, ymd, code) {
     console.log('debug 1y', since, 'cap', m.cap, mk, 'buy', Math.round(o.buy), 'gift', Math.round(o.gift), 'per', JSON.stringify(o.per), 'done', ev.done, '/', ev.all);
     ev.list.filter(e => e.d >= since && e.c !== 'R').slice(0, 30).forEach(e => console.log('debug ev', e.d, e.c, e.w, e.q, e.p, Math.round(e.amt || 0), e.src, e.n));
   } catch (e) { console.log('debug 1y 오류', e.message); }
+  ((y && y.l) || []).filter(x => x.k === 'plan').slice(0, 10).forEach(x => { const d = docs.get('d:' + x.n) || {}; console.log('debug plan', x.n, x.d, x.f, JSON.stringify(d).slice(0, 400)); });
   ((y && y.l) || []).filter(x => !process.env.DEBUG_FROM || (x.d >= process.env.DEBUG_FROM && x.d <= ctx.ymdShift_(process.env.DEBUG_FROM, 365))).filter(x => { const d = docs.get('d:' + x.n) || {}; return (d.l || []).length || d.ratio; }).slice(0, 40).forEach(x => { const d = docs.get('d:' + x.n) || {}; console.log('debug row', x.n, x.d, x.k, x.f, ctx.isInst_(x.f), d.t, d.v, d.err || '', JSON.stringify(d.ratio || null), (d.l || []).slice(0, 12).map(l => l.c + ':' + l.r + ':' + l.d + ':' + l.w + ':' + l.q + '@' + l.p).join(' ')); });
 }
 

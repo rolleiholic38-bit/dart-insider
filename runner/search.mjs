@@ -86,6 +86,13 @@ export function searchStep(ctx, deadline) {
     if (!existsSync(path.join(OUT, x[0] + '.json')) && existsSync(path.join(PX, x[0] + '.json'))) changed.add(x[0]);
   });
   // 기관 판단 규칙이 바뀌면 만들어 둔 종목 결과를 모두 다시 만듭니다(원문은 다시 받지 않음).
+  // 사용자가 고른 값이 바뀌면 그 종목 결과를 다시 만듭니다.
+  if ((meta.fixH || '') !== (ctx.FIXH || '')) {
+    Object.values(ctx.FIX || {}).forEach(f => { if (f && f.sc) changed.add(f.sc); });
+    (meta.fixSc || []).forEach(sc => changed.add(sc)); // 지워진 값도 되돌리기
+    meta.fixSc = Object.values(ctx.FIX || {}).map(f => f && f.sc).filter(Boolean);
+    meta.fixH = ctx.FIXH || '';
+  }
   if (meta.instV !== ctx.INST_V) {
     (meta.list || []).forEach(x => { if (meta.built[x[1]]) changed.add(x[0]); });
     meta.instV = ctx.INST_V;
@@ -402,7 +409,7 @@ export function buildOut(ctx, x, today) {
   const px = rj(path.join(PX, sc + '.json'), []);
   const co = rj(path.join(CO, cc + '.json'), null);
   const rows = co && co.rows ? co.rows.filter(r => r.d >= since && r.d <= today) : [];
-  const docs = { get: k => (co && co.docs[k.slice(2)]) || null };
+  const docs = { get: k => (co && ctx.fixDoc_(k.slice(2), co.docs[k.slice(2)])) || null }; // 사용자가 고른 값은 읽을 때 덮어씀
   const last = px.length ? px[px.length - 1][1] : null;
   const ev = co && co.rows ? ctx.events_(rows, docs, ctx.priceFn_(px, last), true, true) : { list: [], buy: 0, sell: 0, gift: 0, done: 0, all: 0 };
   // 차입금: 취득자금 조성내역이 있는 공시마다, 그 공시에 나온 첫 매수 한 건에 붙입니다.

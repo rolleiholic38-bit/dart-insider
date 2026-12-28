@@ -3,6 +3,7 @@ import vm from 'node:vm';
 import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import * as G from './shim.mjs';
 import { searchStep, exportSearch } from './search.mjs';
 import { breadthStep, exportBreadth } from './breadth.mjs';
@@ -22,7 +23,40 @@ export function loadApp() {
     Logger: G.Logger, HtmlService: {}, ScriptApp: { getProjectTriggers: () => [] }
   });
   vm.runInContext(readFileSync(path.join(ROOT, 'app', 'Code.gs'), 'utf8'), ctx, { filename: 'Code.gs' });
+  // 사용자가 검증 화면에서 고른 값(저장소 fix/fix.json)
+  try {
+    const raw = readFileSync(path.join(ROOT, 'fix', 'fix.json'), 'utf8'), j = JSON.parse(raw);
+    ctx.FIX = j.fix || {};
+    ctx.FIXH = createHash('sha1').update(JSON.stringify(ctx.FIX)).digest('hex').slice(0, 12);
+  } catch (e) { ctx.FIX = {}; ctx.FIXH = ''; }
   return ctx;
+}
+
+// 사용자가 고친 공시는 원문을 store/fixcases 에 받아 두고, 앱 해석이 고른 값과 맞는지 봅니다.
+// 한 번 맞은 사례(pinned)는 회귀 테스트가 매번 다시 확인합니다(runner/regress.mjs store/fixcases).
+const KNAME = { own: '임원ㆍ주요주주특정증권등소유상황보고서', big: '주식등의대량보유상황보고서', mx: '최대주주등소유주식변동신고서', plan: '임원ㆍ주요주주 특정증권등 거래계획보고서' };
+export function fixCases(ctx) {
+  const dir = path.join(G.STORE, 'fixcases'); mkdirSync(dir, { recursive: true });
+  const ns = Object.keys(ctx.FIX || {}).filter(n => /^\d{14}$/.test(n));
+  const need = ns.filter(n => !existsSync(path.join(dir, n + '.json'))).slice(0, 20);
+  if (need.length) {
+    let texts = {};
+    try { texts = ctx.fetchDocs_(need); } catch (e) { console.log('[고친 사례] 원문 받기 오류', e.message); }
+    need.forEach(n => { if (texts[n]) writeFileSync(path.join(dir, n + '.json'), JSON.stringify({ n, nm: KNAME[ctx.FIX[n].k] || KNAME.own, xml: texts[n] })); });
+  }
+  let pinned = 0, open = 0;
+  ns.forEach(n => {
+    const f = path.join(dir, n + '.json'); if (!existsSync(f)) return;
+    const c = JSON.parse(readFileSync(f, 'utf8')), want = {};
+    ctx.FIX_CLS.forEach(k => { if (ctx.FIX[n][k] != null) want[k] = Math.abs(Number(ctx.FIX[n][k]) || 0); });
+    const d = ctx.parseDoc_(c.nm, c.xml), got = {};
+    (d.l || []).forEach(l => { if (l.c in want) got[l.c] = (got[l.c] || 0) + Math.abs(l.q || 0); });
+    const same = Object.keys(want).every(k => (got[k] || 0) === want[k]);
+    c.want = want;
+    if (same) { c.pinned = 1; pinned++; } else { open++; console.log('[고친 사례] 앱 해석이 아직 다름', n, ctx.FIX[n].corp || '', JSON.stringify(want), '앱', JSON.stringify(got)); }
+    writeFileSync(f, JSON.stringify(c));
+  });
+  if (ns.length) console.log(`[고친 사례] ${ns.length}건 · 앱 해석이 맞는 것 ${pinned} · 아직 다른 것 ${open}`);
 }
 
 export function runOnce(ctx, ymdArg) {
@@ -116,6 +150,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     const { ymd, out } = runOnce(ctx, process.env.YMD);
     { const V = out.verify || []; const bad = V.filter(v => v.ok === false); console.log(`[검증] ${ymd} 공시 ${V.length}건 · 일치 ${V.filter(v => v.ok).length} · 다름 ${bad.length} · 대조 줄 없음 ${V.filter(v => v.ok == null).length}`); bad.slice(0, 15).forEach(v => console.log('[검증 다름]', v.corp, v.k, v.flr, v.n, v.why)); }
     console.log(`done ${ymd}: ${out.items.length} items`);
+    try { fixCases(ctx); } catch (e) { console.log('[고친 사례] 오류', e.message); }
     { // DEBUG_CODE가 없으면 runner/debug.txt에 적힌 종목코드를 정기 실행에서도 찍어 봅니다.
       let codes = process.env.DEBUG_CODE ? [process.env.DEBUG_CODE] : [];
       if (!codes.length && existsSync(path.join(HERE, 'debug.txt'))) codes = readFileSync(path.join(HERE, 'debug.txt'), 'utf8').split(/\s+/).filter(Boolean);
@@ -124,11 +159,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     // 지난 평일 중 아직 안 만든 날짜, 덜 끝난 날짜, 예전 규칙으로 만든 날짜를 채웁니다. 최근 7일까지.
     if (!process.env.YMD) {
       const res = ctx.store_('result'), until = Math.min(Date.now() + 8 * 60000, T0 + (JOB_MIN - 10) * 60000);
-      for (let i = 1; i <= 7 && Date.now() < until; i++) {
-        const d = ctx.ymdShift_(ymd, -i), dow = new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6))).getUTCDay();
+      const days = [];
+      for (let i = 1; i <= 7; i++) days.push(ctx.ymdShift_(ymd, -i));
+      // 고른 값이 있는 공시의 날짜(최근 60일)도 다시 만듭니다.
+      Object.keys(ctx.FIX || {}).map(n => n.slice(0, 8)).filter(d => d < ymd && d >= ctx.ymdShift_(ymd, -60) && !days.includes(d) && res.get('r:' + d)).forEach(d => days.push(d));
+      for (const d of days) {
+        if (Date.now() >= until) break;
+        const dow = new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6))).getUTCDay();
         if (dow === 0 || dow === 6) continue;
         let r = res.get('r:' + d);
-        if (r && !r.pending && r.rv === ctx.INST_V) continue; // 규칙이 바뀌었으면 지난 날짜도 새 규칙으로 다시 만듭니다
+        if (r && !r.pending && r.rv === ctx.INST_V && (r.fxh || '') === ctx.FIXH) continue; // 규칙이나 고른 값이 바뀌었으면 지난 날짜도 다시 만듭니다
         try {
           do { r = ctx.refresh(d, Math.max(30000, Math.min(270000, until - Date.now()))); G.persist(); console.log(`지난 날짜 ${d}: ${r.items.length}건, 남은 작업 ${JSON.stringify(r.pending)}`); } while (r.pending && Date.now() < until);
         } catch (e) { console.log('지난 날짜 오류', d, e.message); break; }

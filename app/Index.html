@@ -126,6 +126,7 @@ td a{color:inherit}
 .demo{background:var(--warn);color:#000;font-size:13px;padding:6px 14px}
 @media (prefers-reduced-motion:no-preference){.spin{animation:sp 1s linear infinite;display:inline-block}@keyframes sp{to{transform:rotate(360deg)}}}
 .plb{padding:6px 0;border-bottom:1px solid var(--line);word-break:keep-all;overflow-wrap:anywhere}.plb .sub{font-size:12.5px;margin-top:2px}
+.vfix{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}.vfb{display:flex;gap:6px;margin:6px 0}.vfb button{flex:1}.vfin{display:flex;flex-wrap:wrap;gap:6px;align-items:end}.vfin label{display:flex;flex-direction:column;font-size:12px;color:var(--mute)}.vfin input{width:110px;min-height:34px}.vbar{margin:4px 0 8px;font-size:13px}
 </style>
 </head>
 <body>
@@ -501,17 +502,16 @@ async function openDetail(cc, nm, sc) {
   if (sc && /^\d{6}$/.test(sc)) {
     const [s, d2] = await Promise.all([getJson('data/s/' + sc + '.json'), call('getSchedule', cc, fromIn($('day').value)).catch(() => null)]);
     if (s && s.ready) {
-      // 3년 자료가 오늘 공시를 아직 못 담았으면 2년 일정에서 빠진 것만 더합니다.
-      if (d2 && !d2.pending) {
-        const key = e => e.n + '|' + e.c + '|' + e.d + '|' + (e.q || '');
-        const have = new Set(s.events.map(key));
-        (d2.events || []).filter(e => !have.has(key(e)) && !s.events.some(x => x.n === e.n)).forEach(e => {
-          s.events.push(e);
-          const m = s.months.find(o => o.m === String(e.d).slice(0, 6));
-          if (m && e.c !== 'R') { if (e.c === 'T') { m.tr = (m.tr || 0) + (e.amt || 0); m.trn = (m.trn || 0) + 1; } else m[e.c === 'B' ? 'buy' : e.c === 'S' ? 'sell' : 'gift'] += e.amt || 0; if (e.c === 'B') s.buy += e.amt || 0; else if (e.c === 'S') s.sell += e.amt || 0; else if (e.c === 'G') s.gift += e.amt || 0; }
-        });
-        s.events.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
-        (d2.plans || []).forEach(p => { if (!(s.plans || []).some(x => x.n === p.n)) (s.plans = s.plans || []).push(p); });
+      // 최근 2년은 카드와 같은 2년 일정(새 해석)을 쓰고, 그보다 앞 1년만 3년 자료에서 가져옵니다.
+      if (d2 && !d2.pending && d2.since) {
+        const cut = d2.since;
+        s.events = s.events.filter(e => e.d < cut).concat(d2.events || []).sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
+        const m2 = {}; (d2.months || []).forEach(o => { m2[o.m] = o; });
+        s.months = s.months.map(o => m2[o.m] ? Object.assign({ m: o.m, buy: 0, sell: 0, gift: 0 }, m2[o.m]) : o);
+        (d2.months || []).forEach(o => { if (!s.months.some(x => x.m === o.m)) s.months.push(Object.assign({ sell: 0 }, o)); });
+        s.buy = 0; s.sell = 0; s.gift = 0; s.tr = 0; s.trN = 0;
+        s.events.forEach(e => { if (e.c === 'B') s.buy += e.amt || 0; else if (e.c === 'S') s.sell += e.amt || 0; else if (e.c === 'G') s.gift += e.amt || 0; else if (e.c === 'T') { s.tr += e.amt || 0; s.trN++; } });
+        s.plans = (d2.plans || []).concat((s.plans || []).filter(p => !(d2.plans || []).some(x => x.n === p.n)));
       }
       return openStock(sc, nm, s);
     }
@@ -872,15 +872,89 @@ function openVerify() {
       <div style="margin-top:6px">${counted}</div>
       ${why.length ? `<div style="color:#E24B4A">고강도: ${esc(why.join(' · '))}</div>` : (it ? '<div class="sub">고강도 아님</div>' : '')}
       <div style="margin-top:4px"><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(v.n)}" target="_blank" rel="noopener">원문 보기</a></div>
+      ${v.k === 'plan' || !(v.src || v.app) ? '' : fixBox(v, i)}
     </div>`;
   };
-  $('schB').innerHTML = `<div class="kv">공시 <b>${list.length}건</b> · 다른 것 <b style="color:${bad ? '#E24B4A' : 'inherit'}">${bad}건</b>${err ? ` · 못 읽음 ${err}건` : ''} · <span id="vpos">1 / ${list.length}</span></div>
+  verList = list;
+  $('schB').innerHTML = `${fixBar()}<div class="kv">공시 <b>${list.length}건</b> · 다른 것 <b style="color:${bad ? '#E24B4A' : 'inherit'}">${bad}건</b>${err ? ` · 못 읽음 ${err}건` : ''} · <span id="vpos">1 / ${list.length}</span></div>
     <div class="msg" style="margin:4px 0">옆으로 넘기며 보세요. 다른 것과 못 읽은 것이 맨 앞에 빨갛게 나와요. 왼쪽은 원문을 "변동 전 + 증감 = 변동 후" 줄과 계획 표 제목으로 따로 다시 읽은 값, 오른쪽은 앱이 읽은 값이에요.</div>
     <div class="vwrap" id="vwrap">${list.map(card).join('')}</div>`;
   const w = $('vwrap');
   w.addEventListener('scroll', () => { const c = w.firstElementChild; if (!c) return; const i = Math.round(w.scrollLeft / (c.offsetWidth + 10)); $('vpos').textContent = `${Math.min(list.length, i + 1)} / ${list.length}`; }, { passive: true });
 }
 $('verBtn').onclick = openVerify;
+
+/* 검증 화면에서 고른 값: 이 기기에 먼저 저장하고, 저장소 열쇠가 있으면 저장소(fix/fix.json)에 보내 다음 업데이트 계산에 반영합니다. */
+let verList = [];
+const FIXK = ['B', 'S', 'GO', 'GI'], FIXN = { B: '매수', S: '매도', GO: '증여', GI: '수증' };
+const fixPend = () => { try { return JSON.parse(localStorage.getItem('fixPend') || '{}'); } catch (e) { return {}; } };
+const setPend = o => { try { localStorage.setItem('fixPend', JSON.stringify(o)); } catch (e) {} };
+const ghTok = () => { try { return localStorage.getItem('ghTok') || ''; } catch (e) { return ''; } };
+const repoOf = () => { const h = location.hostname.split('.')[0], r = location.pathname.split('/').filter(Boolean)[0]; return /github\.io$/.test(location.hostname) && r ? h + '/' + r : ''; };
+function fixNow(v) { const p = fixPend(); return Object.prototype.hasOwnProperty.call(p, v.n) ? p[v.n] : (v.fix || null); }
+function fixTxt(f) { return FIXK.filter(k => f && f[k] != null).map(k => `${FIXN[k]} ${sh(f[k])}`).join(' · ') || '없음'; }
+function fixState(v) {
+  const p = fixPend(), f = fixNow(v);
+  if (Object.prototype.hasOwnProperty.call(p, v.n)) return p[v.n] ? `내가 고른 값: <b>${fixTxt(f)}</b> <span class="est">(${ghTok() ? '보내는 중이거나 보내기 전' : '이 기기에만 저장됨'})</span>` : '<span class="est">고른 값 지우기 (보내기 전)</span>';
+  return v.fix ? `내가 고른 값: <b>${fixTxt(v.fix)}</b> <span class="sub">(저장소에 저장됨 · 계산에 반영)</span>` : '<span class="sub">아직 고르지 않았어요</span>';
+}
+function fixBox(v, i) {
+  const ks = FIXK.filter(k => (v.src && v.src[k]) || (v.app && v.app[k]) || (v.fix && v.fix[k] != null));
+  const cur = fixNow(v) || v.app || {};
+  return `<div class="vfix" data-n="${esc(v.n)}" data-i="${i}">
+    <div class="vfst" id="vfst${i}">${fixState(v)}</div>
+    <div class="vfb"><button data-fx="src">원문 값이 맞음</button><button data-fx="app">앱 값이 맞음</button></div>
+    <div class="vfin">${(ks.length ? ks : ['B']).map(k => `<label>${FIXN[k]}<input inputmode="numeric" data-k="${k}" value="${cur[k] != null ? Number(cur[k]).toLocaleString('ko-KR') : ''}" placeholder="주"></label>`).join('')}<button data-fx="me">직접 입력 저장</button>${fixNow(v) ? '<button data-fx="del" class="sub">고른 값 지우기</button>' : ''}</div>
+  </div>`;
+}
+function fixBar() {
+  const n = Object.keys(fixPend()).length, rp = repoOf();
+  return `<div class="vbar">${ghTok() ? `저장소 열쇠 있음 · 보낼 것 <b id="fxn">${n}</b>건 <button id="fxsend"${n ? '' : ' disabled'}>지금 보내기</button> <button id="fxkdel" class="sub">열쇠 지우기</button>` : `고른 값은 이 기기에 저장돼요${n ? ` (<b id="fxn">${n}</b>건)` : ''}. 다른 기기와 계산에 반영하려면 저장소 열쇠를 넣어 주세요. <button id="fxkset"${rp ? '' : ' disabled'}>열쇠 넣기</button>`}</div>`;
+}
+async function ghApi(pathq, opt) {
+  const r = await fetch('https://api.github.com/repos/' + repoOf() + pathq, Object.assign({}, opt, { headers: { Authorization: 'Bearer ' + ghTok(), Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } }));
+  if (!r.ok) throw new Error('GitHub ' + r.status + (r.status === 401 || r.status === 403 ? ' (열쇠 권한을 확인해 주세요)' : r.status === 409 ? ' (잠시 뒤 다시 보내 주세요)' : ''));
+  return r.status === 204 ? null : r.json();
+}
+const b64d = t => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g, '')), c => c.charCodeAt(0)));
+const b64e = t => { const u = new TextEncoder().encode(t); let s = ''; u.forEach(c => { s += String.fromCharCode(c); }); return btoa(s); };
+async function sendFix() {
+  const p = fixPend(), ns = Object.keys(p); if (!ns.length || !ghTok() || !repoOf()) return;
+  const btn = $('fxsend'); if (btn) { btn.disabled = true; btn.textContent = '보내는 중…'; }
+  try {
+    let cur = null, j = { v: 1, fix: {} };
+    try { cur = await ghApi('/contents/fix/fix.json?ref=main'); j = JSON.parse(b64d(cur.content)); j.fix = j.fix || {}; } catch (e) { if (!/404/.test(e.message)) throw e; }
+    ns.forEach(n => { if (p[n]) j.fix[n] = p[n]; else delete j.fix[n]; });
+    await ghApi('/contents/fix/fix.json', { method: 'PUT', body: JSON.stringify({ message: `검증 화면에서 고른 값 ${ns.length}건`, content: b64e(JSON.stringify(j, null, 1) + '\n'), sha: cur ? cur.sha : undefined, branch: 'main' }) });
+    setPend({});
+    try { await ghApi('/actions/workflows/update.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main' }) }); } catch (e) {}
+    alertMsg(`${ns.length}건을 보냈어요. 몇 분 뒤 업데이트에서 금액과 고강도 판단에 반영돼요.`);
+    (verList || []).forEach(v => { if (ns.includes(v.n)) v.fix = j.fix[v.n] || null; });
+  } catch (e) { alertMsg('보내지 못했어요: ' + e.message); }
+  const bar = document.querySelector('.vbar'); if (bar) bar.outerHTML = fixBar();
+  verList.forEach((v, i) => { const st = $('vfst' + i); if (st) st.innerHTML = fixState(v); });
+}
+function alertMsg(t) { const m = document.querySelector('.vmsg') || Object.assign(document.createElement('div'), { className: 'msg vmsg' }); m.textContent = t; const bar = document.querySelector('.vbar'); if (bar && !m.isConnected) bar.after(m); }
+$('schB').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (b.id === 'fxsend') return sendFix();
+  if (b.id === 'fxkdel') { try { localStorage.removeItem('ghTok'); } catch (e) {} document.querySelector('.vbar').outerHTML = fixBar(); return; }
+  if (b.id === 'fxkset') {
+    const t = prompt('GitHub 저장소 열쇠(토큰)를 넣어 주세요. 이 기기에만 저장돼요.');
+    if (t && t.trim()) { try { localStorage.setItem('ghTok', t.trim()); } catch (e) {} }
+    document.querySelector('.vbar').outerHTML = fixBar(); return;
+  }
+  const box = b.closest('.vfix'); if (!box || !b.dataset.fx) return;
+  const v = verList[+box.dataset.i]; if (!v) return;
+  let f = null;
+  if (b.dataset.fx === 'src' || b.dataset.fx === 'app') { const o = b.dataset.fx === 'src' ? v.src : v.app; f = {}; FIXK.forEach(k => { if ((v.src && v.src[k]) || (v.app && v.app[k])) f[k] = Math.abs((o && o[k]) || 0); }); }
+  else if (b.dataset.fx === 'me') { f = {}; box.querySelectorAll('input[data-k]').forEach(x => { const q = Number(String(x.value).replace(/[^\d]/g, '')); if (x.value.trim() !== '') f[x.dataset.k] = q; }); if (!Object.keys(f).length) return; }
+  if (f) Object.assign(f, { by: b.dataset.fx, k: v.k, corp: v.corp, sc: v.code || '', ymd: (data && data.ymd) || '', at: new Date().toISOString().slice(0, 16) });
+  const p = fixPend(); p[v.n] = f; setPend(p);
+  box.outerHTML = fixBox(v, +box.dataset.i);
+  const bar = document.querySelector('.vbar'); if (bar) bar.outerHTML = fixBar();
+  if (ghTok()) sendFix();
+});
 
 /* 담아 둔 종목(이 휴대폰에 저장) */
 const basket = () => { try { return JSON.parse(localStorage.getItem('tlBasket') || '[]'); } catch (e) { return []; } };

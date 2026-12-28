@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-28 v37';
+var APP_VERSION = '12-28 v38';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -232,6 +232,7 @@ function runRefresh_(ymd, budget) {
     items: items,
     verify: verifyList_(targets, docs, items),
     rv: INST_V, // 카드 계산 규칙 버전(바뀌면 지난 날짜도 다시 만듭니다)
+    fxh: FIXH, // 사용자가 고른 값 묶음(바뀌면 그 날짜를 다시 만듭니다)
     pending: (pendingDocs + pendingInfo + pendingIns) ? { docs: pendingDocs, info: pendingInfo, insider: pendingIns } : null,
     failed: targets.filter(function (x) { var d = docs.get('d:' + x.rcept_no); return d && d.err; }).length,
     failedList: targets.filter(function (x) { var d = docs.get('d:' + x.rcept_no); return d && d.err; }).map(function (x) {
@@ -840,6 +841,7 @@ function verifyList_(targets, docs, items) {
     else if (ch && ch.src) { o.src = ch.src; o.app = ch.app; }
     if (d.t === 'plan') o.plan = { c: d.c, typ: d.typ || '', q: d.q || null, per: d.per || '', who: (d.who || []).slice(0, 2) };
     if (it) o.card = { buy: it.buy || 0, gift: it.gift || 0, amount: it.amount || 0, inst: !!it.inst };
+    if (FIX[x.rcept_no]) o.fix = FIX[x.rcept_no];
     return o;
   }).filter(function (o) { return o.src || o.plan || o.card || o.err; });
 }
@@ -1077,6 +1079,30 @@ var INST_RE = /(자산운용|투자운용|투자자문|운용\s*(주식회사|\(
 var INST_EN_RE = /(\bPLC\b|\bLimited\b|\bLtd\.?|\bL\.?L\.?C\.?|\bL\.?P\.?$|\bTrust\b|Investors?\b|Investments?\b|Management|\bPartners,?\s*L\.?P|피엘씨|리미티드|엘엘씨|엘피$|트러스트|인베스터스|인베스트먼트|매니지먼트|펀드)/i;
 var BIZ_RE = /(Holdings?|Corporation|Corp\.?|Co\.,?\s*Ltd|홀딩스|코퍼레이션|컴퍼니|주식회사$)/i;
 var LEI_RE = /^[0-9A-Z]{18}[0-9]{2}$/;
+// 사용자가 검증 화면에서 고른 값: 접수번호 → { B, S, GO, GI } (주식 수). 저장소 fix/fix.json 에서 읽습니다.
+var FIX = {}, FIXH = '';
+var FIX_CLS = ['B', 'S', 'GO', 'GI'];
+function fixDoc_(n, d) {
+  var f = FIX[n];
+  if (!f || !d || !Array.isArray(d.l)) return d;
+  var l0 = d.l, out = [];
+  FIX_CLS.forEach(function (c) {
+    var mine = l0.filter(function (l) { return l.c === c; });
+    if (f[c] == null) { out = out.concat(mine); return; }
+    var q = Math.abs(Number(f[c]) || 0);
+    if (!q) return;
+    var have = 0, money = 0, pq = 0;
+    mine.forEach(function (l) { have += Math.abs(l.q || 0); if (l.p) { money += Math.abs(l.q) * l.p; pq += Math.abs(l.q); } });
+    if (have === q && mine.length) { out = out.concat(mine); return; }
+    var base = mine[0] || l0[0] || {};
+    var sg = c === 'S' || c === 'GO' ? -1 : 1;
+    out.push({ c: c, r: base.c === c ? base.r : (c === 'B' ? '장내매수(+)' : c === 'S' ? '장내매도(-)' : c === 'GO' ? '증여(-)' : '수증(+)'), d: base.d || '', w: base.w || '', k: base.k || '', b: null, q: sg * q, a: null, p: pq ? money / pq : (base.p || null), fx: 1 });
+  });
+  out = out.concat(l0.filter(function (l) { return FIX_CLS.indexOf(l.c) < 0; }));
+  var o = JSON.parse(JSON.stringify(d));
+  o.l0 = l0; o.l = out; o.fx = f;
+  return o;
+}
 var INST_V = 8; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
@@ -1744,9 +1770,10 @@ function store_(name) {
         for (var i = 1; i <= Number(pm[1]); i++) parts.push(String(map[k + '#' + i] || ''));
         v = parts.join('');
       }
-      try { return JSON.parse(v); } catch (e) { return null; }
+      try { var o = JSON.parse(v); return name === 'docs' && k.slice(0, 2) === 'd:' && FIX[k.slice(2)] ? fixDoc_(k.slice(2), o) : o; } catch (e) { return null; }
     },
     set: function (k, o) {
+      if (o && o.l0 && o.fx) { o = JSON.parse(JSON.stringify(o)); o.l = o.l0; delete o.l0; delete o.fx; } // 고른 값은 저장하지 않고 읽을 때만 덮어씁니다
       var s = JSON.stringify(o), SZ = 45000;
       if (s.length <= SZ && map[k] === s) return false;
       if (s.length > SZ) {

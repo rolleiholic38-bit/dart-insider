@@ -1,6 +1,6 @@
 // 회귀 테스트: 사용자가 잡아낸 오류들이 다시 나오지 않는지 확인합니다.
 // 하나라도 실패하면 0이 아닌 값으로 끝나, 워크플로가 사이트를 올리지 않습니다.
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -165,6 +165,31 @@ const T = (rows) => '<TABLE>' + rows.map(r => '<TR>' + r.map(c => '<TD>' + c + '
     ['문초연', '001007', '2026.12.24', '수증(+)', '의결권있는 주식', '-', '1,500,000', '1,500,000', '-', '-']];
   const d = C.parseDoc_('주식등의대량보유상황보고서(일반)', T([H, ...rs]));
   ok('한국자산신탁: 수증 둘 다 3,000,000', d.chk.src.GI === 3000000 && d.chk.ok === true, d.chk);
+}
+
+// 18) 사용자가 고른 값: 접수번호의 매수 수량을 덮어쓰고, 저장할 때는 원래대로
+{
+  C.FIX = { '20261224000402': { GO: 50000, k: 'big' } };
+  const d = C.fixDoc_('20261224000402', { t: 'big', l: [] });
+  ok('고른 값: 빈 해석에 증여 50,000주', d.l.length === 1 && d.l[0].c === 'GO' && d.l[0].q === -50000, d.l);
+  const e = C.fixDoc_('20261224000402', { t: 'big', l: [L('GO', '증여(-)', '20261021', '장경갑', -40000, 3000), L('B', '장내매수(+)', '20261021', '장경갑', 100, 3000)] });
+  ok('고른 값: 증여만 바꾸고 매수는 그대로', e.l.length === 2 && e.l.some(l => l.c === 'GO' && l.q === -50000 && l.p === 3000) && e.l.some(l => l.c === 'B' && l.q === 100), e.l);
+  C.FIX = {};
+}
+
+// 사용자가 검증 화면에서 고친 사례(원문을 받아 둔 것): 앱 해석이 한 번 맞았던 사례는 계속 맞아야 합니다.
+if (process.argv[2] && existsSync(process.argv[2])) {
+  let n = 0, open = 0;
+  for (const f of readdirSync(process.argv[2]).filter(f => f.endsWith('.json'))) {
+    const c = JSON.parse(readFileSync(path.join(process.argv[2], f), 'utf8'));
+    if (!c.want) continue;
+    if (!c.pinned) { open++; continue; }
+    const d = C.parseDoc_(c.nm, c.xml), got = {};
+    (d.l || []).forEach(l => { if (l.c in c.want) got[l.c] = (got[l.c] || 0) + Math.abs(l.q || 0); });
+    n++;
+    ok('고친 사례 ' + c.n, Object.keys(c.want).every(k => (got[k] || 0) === c.want[k]), { want: c.want, got });
+  }
+  console.log(`고친 사례 ${n}건 다시 확인(아직 앱이 못 맞힌 사례 ${open}건은 제외)`);
 }
 
 console.log(`회귀 테스트 ${pass}개 통과, ${fail}개 실패`);

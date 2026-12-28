@@ -59,6 +59,8 @@ jobs:
           path: store
           key: store-${{ github.run_id }}
           restore-keys: store-
+      - name: 고친 사례 다시 확인 (한 번 맞았던 사례가 틀리면 사이트를 올리지 않음)
+        run: node runner/regress.mjs store/fixcases
       - name: DART 읽기
         run: node runner/run.mjs
         env:

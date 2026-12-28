@@ -15,7 +15,7 @@ const writeJson = (f, o) => writeFileSync(path.join(STORE, f), JSON.stringify(o)
 /* ---------- 네트워크 ---------- */
 let fetchImpl = (reqs) => {
   const out = execFileSync(process.execPath, [path.join(HERE, 'fetch-worker.mjs')], {
-    input: JSON.stringify(reqs.map(r => ({ url: r.url, headers: r.headers || {} }))),
+    input: JSON.stringify(reqs.map(r => ({ url: r.url, headers: r.headers || {}, to: r.to || 0 }))),
     maxBuffer: 512 * 1024 * 1024
   });
   return JSON.parse(out.toString('utf8'));
@@ -54,11 +54,11 @@ function countDart(reqs) {
 }
 export function dartUsed() { const d = kstDay(); return quota.day === d ? quota.n : 0; }
 export const UrlFetchApp = {
-  fetch(url, opts) { countDart([{ url }]); return makeResp(fetchImpl([{ url, headers: (opts && opts.headers) || {} }])[0]); },
+  fetch(url, opts) { countDart([{ url }]); return makeResp(fetchImpl([{ url, headers: (opts && opts.headers) || {}, to: (opts && opts.timeoutSec) || 0 }])[0]); },
   fetchAll(reqs) {
     if (!reqs.length) return [];
     countDart(reqs);
-    return fetchImpl(reqs.map(r => ({ url: r.url, headers: r.headers || {} }))).map(makeResp);
+    return fetchImpl(reqs.map(r => ({ url: r.url, headers: r.headers || {}, to: r.timeoutSec || 0 }))).map(makeResp);
   }
 };
 

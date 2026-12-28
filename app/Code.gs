@@ -1324,7 +1324,7 @@ function getProfile(code) {
   try { hit = CacheService.getScriptCache().get('pf7:' + code); } catch (e) {}
   if (hit) { var o = JSON.parse(hit); o.code = code; return o; }
   var m = { pf: fetchProfile_(code) };
-  var r = UrlFetchApp.fetch('https://finance.naver.com/item/main.naver?code=' + code, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
+  var r = UrlFetchApp.fetch('https://finance.naver.com/item/main.naver?code=' + code, { muteHttpExceptions: true, timeoutSec: 15, headers: { 'User-Agent': 'Mozilla/5.0' } });
   var base = parseNaver_(r.getContentText('EUC-KR'));
   if (!m.pf.sum.length && base.pf) m.pf.sum = base.pf.sum;
   if (!m.pf.per.length && base.pf && base.pf.per.length) { ['per', 'na', 'rev', 'op', 'ni'].forEach(function (k) { m.pf[k] = base.pf[k]; }); }
@@ -1343,9 +1343,9 @@ function fetchProfile_(code) {
   var pf = { sum: [], per: [], na: 0, rev: [], op: [], ni: [], note: '' };
   var H = { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://m.stock.naver.com/' };
   var reqs = [
-    { url: 'https://m.stock.naver.com/api/stock/' + code + '/finance/annual', muteHttpExceptions: true, headers: H },
-    { url: 'https://m.stock.naver.com/api/stock/' + code + '/finance/quarter', muteHttpExceptions: true, headers: H },
-    { url: 'https://navercomp.wisereport.co.kr/v2/company/c1010001.aspx?cmp_cd=' + code, muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.naver.com/' } }
+    { url: 'https://m.stock.naver.com/api/stock/' + code + '/finance/annual', muteHttpExceptions: true, timeoutSec: 15, headers: H },
+    { url: 'https://m.stock.naver.com/api/stock/' + code + '/finance/quarter', muteHttpExceptions: true, timeoutSec: 15, headers: H },
+    { url: 'https://navercomp.wisereport.co.kr/v2/company/c1010001.aspx?cmp_cd=' + code, muteHttpExceptions: true, timeoutSec: 15, headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.naver.com/' } }
   ];
   var rs = [];
   try { rs = UrlFetchApp.fetchAll(reqs); } catch (e) { pf.note = '네이버 접속 실패: ' + e.message; return pf; }
@@ -1384,7 +1384,7 @@ function consensus_(code, wiseHtml) {
   var out = { per: [], rev: [], op: [], ni: [] };
   var m = String(wiseHtml || '').match(/encparam\s*[:=]\s*['"]([^'"]+)['"]/);
   var url = 'https://navercomp.wisereport.co.kr/v2/company/ajax/cF1001.aspx?cmp_cd=' + code + '&fin_typ=0&freq_typ=Y' + (m ? '&encparam=' + encodeURIComponent(m[1]) : '');
-  var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://navercomp.wisereport.co.kr/v2/company/c1010001.aspx?cmp_cd=' + code } });
+  var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, timeoutSec: 15, headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://navercomp.wisereport.co.kr/v2/company/c1010001.aspx?cmp_cd=' + code } });
   var tb = tables_(r.getContentText('UTF-8'));
   tb.forEach(function (rows) {
     if (out.per.length) return;
@@ -1419,7 +1419,7 @@ function consensus_(code, wiseHtml) {
 /** 네이버 리서치의 종목 리포트 최근 6개: 제목·증권사·날짜·링크 */
 /** 증권사 종목 리포트 최근 6개(네이버 증권 리서치): 제목·증권사·날짜·링크 */
 function reports_(code) {
-  var r = UrlFetchApp.fetch('https://m.stock.naver.com/api/research/stock/' + code, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://m.stock.naver.com/' } });
+  var r = UrlFetchApp.fetch('https://m.stock.naver.com/api/research/stock/' + code, { muteHttpExceptions: true, timeoutSec: 15, headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://m.stock.naver.com/' } });
   var j = JSON.parse(r.getContentText('UTF-8'));
   var list = Array.isArray(j) ? j : (j.result || j.researches || j.list || []);
   var out = list.filter(function (x) { return !x.itemCode || x.itemCode === code; }).slice(0, 6).map(function (x) {

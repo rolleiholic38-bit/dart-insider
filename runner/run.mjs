@@ -207,7 +207,17 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       let nAll = 0;
       try { const meta0 = JSON.parse(readFileSync(path.join(G.STORE, 'search', 'meta.json'), 'utf8')); (meta0.list || []).forEach(x => { if (x[0] && !existsSync(path.join(keep, x[0] + '.json')) && !need.has(x[0]) && !G.CacheService.getScriptCache().get('pf7:' + x[0])) { need.add(x[0]); nAll++; } }); } catch (e) {}
       const until2 = Date.now() + Number(process.env.PF_MIN || 4) * 60000; let got = 0;
-      for (const code of need) { if (Date.now() > until2) break; const t1 = Date.now(); try { ctx.getProfile(code); got++; } catch (e) { console.log('종목설명 오류', code, e.message); } if (got <= 3) console.log('종목설명 시간', code, Date.now() - t1, 'ms'); }
+      // 받지 못한 종목은 .bad 표시를 남겨 7일 동안 다시 시도하지 않습니다(한 종목 때문에 시간을 다 쓰지 않게).
+      const bad = c => { try { const f = path.join(keep, c + '.bad'); return existsSync(f) && Date.now() - Number(readFileSync(f, 'utf8')) < 7 * 86400000; } catch (e) { return false; } };
+      let slow = 0;
+      for (const code of need) {
+        if (Date.now() > until2) break;
+        if (bad(code)) continue;
+        const t1 = Date.now(); let r = null;
+        try { r = ctx.getProfile(code); got++; } catch (e) { console.log('종목설명 오류', code, e.message); }
+        if (!r || !r.pf || !r.pf.per || !r.pf.per.length) writeFileSync(path.join(keep, code + '.bad'), String(Date.now()));
+        if (Date.now() - t1 > 20000 && slow++ < 5) console.log('종목설명 느림', code, Date.now() - t1, 'ms');
+      }
       console.log(`종목설명 새로 받기 ${got}/${need.size} (종목검색용 남은 것 ${nAll})`);
     } catch (e) { console.log('종목설명 받기 오류', e.message); }
     // 거시지표(12MF EPS 상향 종목 비율): 네이버 기업분석 컨센서스, OpenDART는 쓰지 않음

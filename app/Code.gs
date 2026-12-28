@@ -245,8 +245,8 @@ function runRefresh_(ymd, budget) {
 }
 
 var PV_PLAN = 7; // 거래계획보고서 해석 버전 (7: '직전 6개월 세부거래내역' 표를 계획으로 읽지 않음)
-var PV_BIG = 4;  // 대량보유보고서 해석 버전(취득자금 조성내역 추가)
-var PV_MX = 3;  // 최대주주등소유주식변동신고서 해석 버전(표 맨 위 성명 읽기)
+var PV_BIG = 5; // 5: 변동 전 '-'·비고 칸 사유
+var PV_MX = 4;  // 최대주주등소유주식변동신고서 해석 버전(표 맨 위 성명 읽기)
 function docVer_(t) { return t === 'plan' ? PV_PLAN : t === 'big' ? PV_BIG : t === 'mx' ? PV_MX : PV; }
 function needDoc_(d) { return !d || (d.err ? d.err < 3 : d.v !== docVer_(d.t)); }
 
@@ -912,7 +912,8 @@ function verifyDoc_(k, xml, parsed) {
         if (Math.abs(a + dlt - b) <= 1 && (Math.abs(dlt) >= 1) && !/\d{4}[.\-\/년]/.test(row[i + 1])) {
           found = true;
           // 같은 줄(변동 전·증감·변동 후가 같은 줄)이 요약표와 세부표에 두 번 실리면 한 번만
-          var rk2 = reasonKind_(reason) + '|' + a + '|' + dlt + '|' + b;
+          var who2 = row.filter(function (c) { return /[가-힣A-Za-z]/.test(c) && c !== reason; })[0] || '';
+          var rk2 = who2.replace(/\s+/g, '') + '|' + reasonKind_(reason) + '|' + a + '|' + dlt + '|' + b;
           if (!seenRow[rk2]) { seenRow[rk2] = 1; sum[reasonKind_(reason)] += Math.abs(dlt); rowsN++; }
         }
       }
@@ -995,6 +996,13 @@ function parseOwn_(tables, kind) {
         for (var i2 = 0; i2 < cells.length; i2++) {
           var c2 = cells[i2].replace(/\s+/g, '');
           if (c2.length <= 20 && REASON_RE.test(c2)) { ri = i2; break; }
+        }
+      }
+      // 취득/처분방법 칸이 '-'이고 사유가 비고에만 적힌 줄(예: 아셈스 "배우자 증여"): 날짜가 있는 줄에서 짧은 사유 글을 찾습니다.
+      if (ri < 0 && cells.some(function (x) { return DATE_RE.test(x); }) && cells.some(function (x) { return /^\s*[-－]\s*$/.test(x); })) {
+        for (var i3 = cells.length - 1; i3 >= 0; i3--) {
+          var c3 = cells[i3].replace(/\s+/g, '');
+          if (c3.length <= 30 && /(증여|수증|장내매수|장내매도|매수|매도)/.test(c3) && !/(사유|방법|비고|단가)/.test(c3)) { ri = i3; break; }
         }
       }
       if (ri < 0) return;

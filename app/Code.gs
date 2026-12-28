@@ -108,7 +108,7 @@ function scheduledRefresh() {
 
 /* ===================== 갱신 본체 ===================== */
 
-var PV = 2; // 원문 해석 방식 버전. 바뀌면 다시 읽습니다.
+var PV = 3; // 원문 해석 방식 버전. 바뀌면 다시 읽습니다. (3: 변동 전 '-'를 0으로)
 
 function runRefresh_(ymd, budget) {
   var t0 = Date.now();
@@ -891,11 +891,17 @@ function verifyDoc_(k, xml, parsed) {
     if (o.ok === false) o.why = '계획 수량·종류가 다름: 원문 ' + o.methods.join('·') + ' ' + o.q + '주, 앱 ' + (parsed.typ || parsed.c) + ' ' + pq + '주';
     return o;
   }
-  var sum = { B: 0, S: 0, GO: 0, GI: 0, X: 0 }, rowsN = 0, bad = 0;
+  var sum = { B: 0, S: 0, GO: 0, GI: 0, X: 0 }, rowsN = 0, bad = 0, seenRow = {};
   T.forEach(function (t) {
     var lastR = null; // 사유 칸이 여러 줄에 걸쳐 합쳐진 경우(rowspan) 앞 줄의 사유를 이어 씁니다
     t.rows.forEach(function (row) {
-      var reason = row.filter(function (c) { return c.length < 40 && /(매수|매도|매입|처분|증여|수증|취득|상속|행사|신규|소각|전환|배정|합병|분할|대여|상환|기타)/.test(c) && !/\d{4}[.\-\/년]/.test(c); })[0];
+      if (row.some(function (c) { return /합\s*계|소\s*계/.test(c); })) return; // 합계 줄은 세지 않음
+      // 사유 칸: 끝이 (+)/(-)인 글자, 또는 사유 낱말. 머리칸(단가·비고·변동일·종류·방법 등)은 사유가 아님.
+      var reason = row.filter(function (c) {
+        var x = String(c).replace(/\s+/g, '');
+        if (!x || x.length >= 40 || /\d{4}[.\-\/년]/.test(x) || /(단가|비고|변동일|종류|방법|사유|일자|\(원\)|\(주\))/.test(x)) return false;
+        return /[가-힣]/.test(x) && (/\(\s*[+\-－]\s*\)$/.test(x) || /(매수|매도|매입|처분|증여|수증|취득|상속|행사|신규|소각|전환|배정|합병|분할|대여|상환|상여|기타)/.test(x));
+      })[0];
       if (reason) lastR = reason; else reason = lastR;
       if (!reason) return;
       var vals = row.map(function (c) { var x = String(c).replace(/\s+/g, ''); return x === '-' ? 0 : num_(x); });
@@ -904,7 +910,10 @@ function verifyDoc_(k, xml, parsed) {
         var a = vals[i], dlt = vals[i + 1], b = vals[i + 2];
         if (a == null || dlt == null || b == null || !dlt) continue;
         if (Math.abs(a + dlt - b) <= 1 && (Math.abs(dlt) >= 1) && !/\d{4}[.\-\/년]/.test(row[i + 1])) {
-          sum[reasonKind_(reason)] += Math.abs(dlt); rowsN++; found = true;
+          found = true;
+          // 같은 줄(변동 전·증감·변동 후가 같은 줄)이 요약표와 세부표에 두 번 실리면 한 번만
+          var rk2 = reasonKind_(reason) + '|' + a + '|' + dlt + '|' + b;
+          if (!seenRow[rk2]) { seenRow[rk2] = 1; sum[reasonKind_(reason)] += Math.abs(dlt); rowsN++; }
         }
       }
       if (!found && /(매수|매도|증여|수증)/.test(reason) && vals.filter(function (v) { return v != null; }).length >= 3) bad++;
@@ -1003,7 +1012,8 @@ function parseOwn_(tables, kind) {
           else if (k > ri && !kindTxt) kindTxt = cv;
           continue;
         }
-        if (k > ri || kind !== 'own') nums.push(num_(cv));
+        // 처음 산 경우 변동 전 칸이 '-'로 적혀 있어 0으로 읽습니다(예: 오스코텍 신규 1,500주).
+        if (k > ri || kind !== 'own') nums.push(/^\s*[-－]\s*$/.test(cv) ? 0 : num_(cv));
       }
       // 이름 칸이 위 줄과 합쳐져(rowspan) 빠진 줄은 위 줄의 이름을 이어 씁니다.
       if (who && cells.length >= maxLen - 1) lastWho = who;
@@ -1022,6 +1032,9 @@ function parseOwn_(tables, kind) {
       lines.push({ c: cls, r: reason, d: date || '', w: who.replace(/\s+/g, ' ').slice(0, 30), k: kindTxt.slice(0, 20), b: tri.b, q: tri.q, a: tri.a, p: tri.p });
     });
   });
+  // 같은 줄(변동 전·증감·변동 후까지 같은 줄)이 요약표와 세부표에 두 번 실리면 한 번만
+  var seenL = {};
+  lines = lines.filter(function (l) { var k = l.c + '|' + l.d + '|' + l.w + '|' + l.b + '|' + l.q + '|' + l.a; if (seenL[k]) return false; seenL[k] = 1; return true; });
   var out = { t: kind, n: n, l: lines, s: 1 }; // s: 매도 줄도 담은 해석
   var rt = ratio_(tables); if (rt) out.ratio = rt; // 직전→이번 보고서 비율(대량보유·소유상황보고서)
   var fund = fundTable_(tables);

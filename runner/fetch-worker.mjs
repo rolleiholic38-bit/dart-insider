@@ -2,6 +2,10 @@
 import { readFileSync } from 'node:fs';
 const reqs = JSON.parse(readFileSync(0, 'utf8'));
 const one = async (r) => {
+  const t0 = Date.now();
+  try { return await one0(r); } finally { const ms = Date.now() - t0; if (ms > 15000) process.stderr.write(`[느린 주소] ${ms}ms ${String(r.url).replace(/crtfc_key=[^&]+/, 'crtfc_key=…').slice(0, 160)}\n`); }
+};
+const one0 = async (r) => {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const ac = new AbortController();

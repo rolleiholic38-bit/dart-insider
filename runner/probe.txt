@@ -1,5 +1,5 @@
-https://navercomp.wisereport.co.kr/company/ajax/c1050001_data.aspx?flag=4&cmp_cd=005930&finGubun=MAIN&frq=0&sDT=20260807&yymm=202612&acc_cd=122700&chartType=svg
-https://navercomp.wisereport.co.kr/company/ajax/c1050001_data.aspx?flag=4&cmp_cd=005930&finGubun=MAIN&frq=0&sDT=20261224&yymm=202612&acc_cd=122700&chartType=svg
-https://navercomp.wisereport.co.kr/company/ajax/c1050001_data.aspx?flag=3&cmp_cd=004170&finGubun=MAIN&frq=0&sDT=20261224&chartType=svg
-https://navercomp.wisereport.co.kr/company/ajax/c1050001_data.aspx?flag=3&cmp_cd=044490&finGubun=MAIN&frq=0&sDT=20261224&chartType=svg
-https://navercomp.wisereport.co.kr/v2/company/c1050001.aspx?cmp_cd=005930 consensusTable2Tmpl
+https://navercomp.wisereport.co.kr/company/ajax/cF5002.aspx?cmp_cd=005930&dt=20261224&yymm=201712&frq=Y&acc_cd=122700&fingubun=MAIN&chartType=svg
+https://navercomp.wisereport.co.kr/company/ajax/cF5002.aspx?cmp_cd=005930&dt=20171229&yymm=201712&frq=Y&acc_cd=122700&fingubun=MAIN&chartType=svg
+https://navercomp.wisereport.co.kr/company/ajax/cF5002.aspx?cmp_cd=005930&dt=20261224&yymm=202212&frq=Y&acc_cd=122700&fingubun=MAIN&chartType=svg
+https://navercomp.wisereport.co.kr/company/ajax/c1050001_data.aspx?flag=3&cmp_cd=005930&finGubun=MAIN&frq=0&sDT=20171229&chartType=svg
+https://navercomp.wisereport.co.kr/company/ajax/c1050001_data.aspx?flag=5&cmp_cd=005930&finGubun=MAIN&frq=0&sDT=20261224&chartType=svg

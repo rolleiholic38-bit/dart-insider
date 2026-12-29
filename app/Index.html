@@ -441,6 +441,7 @@ async function load(refresh) {
   if (!info || !info.hasKey) { $('stat').textContent = 'OpenDART 인증키를 먼저 넣어 주세요.'; openDlg(); return; }
   try {
     data = await call('getData', ymd); render();
+    if (location.hash === '#verify' && !window.__verOpened) { window.__verOpened = 1; openVerify(); } // 주소 끝에 #verify를 붙이면 검증 화면으로 바로
     const age = data.updated ? Date.now() - new Date(data.updated.replace(' ', 'T') + ':00+09:00').getTime() : Infinity;
     const stale = ymd === (info.today || localYmd()) && age > 15 * 60000 && !info.auto;
     if (refresh || data.empty || data.pending || stale) await pump(ymd);

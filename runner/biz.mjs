@@ -159,9 +159,10 @@ async function main() {
     if (reqs.length + todo.length >= LIMIT || dart + 3 > DART_BUDGET || Date.now() - T0 > 45 * 60000) break;
     const [sc, cc, name] = x, f = path.join(OUT, sc + '.json');
     const old = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null;
-    if (old && old.y >= lastYear) continue; // 이미 최신 사업보고서로 요약함(1년에 한 번)
+    const force = only.length > 0; // 종목을 콕 집어 돌리면 이미 뽑아 둔 것도 다시 뽑음
+    if (!force && old && old.y >= lastYear) continue; // 이미 최신 사업보고서로 요약함(1년에 한 번)
     const srcF = path.join(SRC, sc + '.json');
-    if (!AI && existsSync(srcF) && JSON.parse(readFileSync(srcF, 'utf8')).y >= lastYear) continue; // 원문은 이미 뽑아 둠
+    if (!force && !AI && existsSync(srcF) && JSON.parse(readFileSync(srcF, 'utf8')).y >= lastYear) continue; // 원문은 이미 뽑아 둠
     if (old && old.none && Date.now() - Date.parse(old.at) < 30 * 86400000) continue; // 사업보고서가 없는 종목은 30일 뒤 다시
     let reps = [];
     try {
@@ -173,7 +174,7 @@ async function main() {
         .filter((r, i, a) => a.findIndex(o => o.y === r.y) === i).slice(0, 2); // 정정본이 있으면 연도마다 최신 하나
     } catch (e) { console.log('[사업의 내용] 목록 오류', sc, e.message); continue; }
     if (!reps.length) { writeFileSync(f, JSON.stringify({ none: 1, at: new Date().toISOString() })); continue; }
-    if (old && old.y >= reps[0].y) continue;
+    if (!force && old && old.y >= reps[0].y) continue;
     dart += reps.length;
     todo.push({ sc, name, reps });
     if (todo.length >= 6) flush();

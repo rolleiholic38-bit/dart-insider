@@ -1,5 +1,7 @@
-// 종목설명 "사업의 내용": 최근 사업보고서 II장을 Claude Haiku로 4~5줄 요약하고, 전년 보고서와 비교합니다.
-// - 사용자가 "업데이트 실시"라고 허락할 때만 돕니다(.github/workflows/biz.yml, 수동 실행 전용).
+// 종목설명 "사업의 내용": 최근 사업보고서 II장에서 요약에 쓸 원문을 뽑아 bizsrc/종목코드.json 에 둡니다(AI 없이, 비용 없음).
+// - 요약 글은 관리자가 "업데이트 실시"라고 하면 Claude 대화 쪽에서 bizsrc를 읽고 bizdata/종목코드.json 으로 씁니다.
+// - 대상: 앱 카드에 나온 종목(최근 1년). 이미 같은 해 사업보고서로 요약한 종목은 건너뜁니다.
+// - 아래 Haiku 묶음 요청 경로는 꺼 두었어요(BIZ_AI=1 과 ANTHROPIC_API_KEY 가 둘 다 있을 때만).
 // - 종목당 사업보고서 1년치마다 한 번만 요약해 bizdata/종목코드.json 에 둡니다(저장소에 커밋).
 // - 신사업(정관 사업목적 추가)은 AI 없이 원문 표에서 찾습니다. AI는 원문에 있는 내용만 쓰게 합니다.
 // - 요청은 Message Batches(반값)로 묶어 보냅니다.
@@ -10,7 +12,7 @@ import * as G from './shim.mjs';
 import { loadApp } from './run.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(HERE, '..', 'bizdata');
+const OUT = path.join(HERE, '..', 'bizdata'), SRC = path.join(HERE, '..', 'bizsrc');
 const MODEL = 'claude-haiku-5-5';
 const LIMIT = Number(process.env.BIZ_LIMIT || 1000);       // 한 번에 요약할 종목 수
 const DART_BUDGET = Number(process.env.BIZ_DART || 3000);  // 이 실행에서 쓸 OpenDART 요청 수(정기 업데이트 몫을 남김)
@@ -46,6 +48,28 @@ export function addedPurposes(plain) {
   return out;
 }
 const normName = s => String(s).replace(/[\s·ㆍ,.()]/g, '');
+const sents = t => String(t).split(/\n|(?<=다\.)\s*/).map(x => x.trim()).filter(x => x.length > 25 && x.length < 400 && !/^※|참고하시기|참조하시기/.test(x));
+// 사업의 개요 앞부분(요약의 바탕)
+export function overview(sec) {
+  const lines = sec.split('\n'); let a = lines.findIndex(l => /^1\.\s*(\(.*?\))?\s*사업의\s*개요/.test(l)); if (a < 0) a = 0;
+  let b = lines.findIndex((l, i) => i > a && /^2\.\s*(\(.*?\))?\s*주요\s*제품/.test(l)); if (b < 0) b = lines.length;
+  return lines.slice(a, b).join('\n').slice(0, 2200);
+}
+// 매출 비중·주요 숫자 문장
+export function mixSents(sec) { return sents(sec).filter(s => /(매출|판매).*\d+(\.\d+)?\s*%|매출(액)?은\s*[\d,.]+\s*(조|억)/.test(s)).slice(0, 4).map(s => s.slice(0, 260)); }
+// 작년 보고서와 비교해 새로 나온 문장(새 제품·내용 후보)
+const grams = s => { const t = String(s).replace(/[\d,.\s%]/g, ''); const g = new Set(); for (let i = 0; i + 3 <= t.length; i++) g.add(t.slice(i, i + 3)); return g; };
+export function newSents(cur, prev) {
+  const P = sents(prev).map(grams), out = [];
+  for (const s of sents(cur)) {
+    if (!/(신규|새로|처음|출시|진출|인수|양산|착수|론칭|런칭|선보|개발|수주|공급\s*계약)/.test(s)) continue;
+    const g = grams(s); if (!g.size) continue;
+    let best = 0; for (const h of P) { let n = 0; for (const x of g) if (h.has(x)) n++; best = Math.max(best, n / g.size); }
+    if (best < 0.35) out.push(s.slice(0, 240));
+    if (out.length >= 8) break;
+  }
+  return out;
+}
 
 /* ---------- AI에 보내는 글 ---------- */
 const SYSTEM = `당신은 한국 상장사 사업보고서를 읽고 투자자에게 짧게 알려 주는 도우미입니다.
@@ -77,15 +101,16 @@ function request(sc, name, cur, prev) {
 
 /* ---------- 실행 ---------- */
 async function main() {
-  if (process.env.CONFIRM !== '업데이트 실시') { console.log('[사업의 내용] "업데이트 실시" 확인이 없어 실행하지 않았어요.'); return; }
-  if (!process.env.ANTHROPIC_API_KEY) { console.log('[사업의 내용] 저장소 비밀값 ANTHROPIC_API_KEY가 없어요. Settings → Secrets and variables → Actions에 넣어 주세요.'); process.exitCode = 1; return; }
-  const { default: Anthropic } = await import('@anthropic-ai/sdk');
-  const client = new Anthropic();
+  const AI = process.env.BIZ_AI === '1' && !!process.env.ANTHROPIC_API_KEY;
   const ctx = loadApp();
-  mkdirSync(OUT, { recursive: true });
+  mkdirSync(OUT, { recursive: true }); mkdirSync(SRC, { recursive: true });
   const meta = JSON.parse(readFileSync(path.join(G.STORE, 'search', 'meta.json'), 'utf8'));
   const only = (process.env.BIZ_CODES || '').split(/[,\s]+/).filter(Boolean);
-  const list = (meta.list || []).filter(x => !only.length || only.includes(x[0]));
+  // 앱 카드에 나온 종목(최근 1년치 결과)
+  const shown = new Set(), res = ctx.store_('result'), from = ctx.ymdShift_(ctx.ymd_(new Date()), -366);
+  for (const k of G.sheetKeys('result')) { if (!/^r:\d{8}$/.test(k) || k.slice(2) < from) continue; ((res.get(k) || {}).items || []).forEach(i => { if (i.code) shown.add(i.code); }); }
+  const list = (meta.list || []).filter(x => only.length ? only.includes(x[0]) : shown.has(x[0]));
+  console.log(`[사업의 내용] 대상 종목 ${list.length}개 (앱 카드에 나온 종목 ${shown.size}개)`);
   const lastYear = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy')) - 1;
   let dart = 0;
   const reqs = [], info = {};
@@ -94,6 +119,8 @@ async function main() {
     const [sc, cc, name] = x, f = path.join(OUT, sc + '.json');
     const old = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null;
     if (old && old.y >= lastYear) continue; // 이미 최신 사업보고서로 요약함(1년에 한 번)
+    const srcF = path.join(SRC, sc + '.json');
+    if (!AI && existsSync(srcF) && JSON.parse(readFileSync(srcF, 'utf8')).y >= lastYear) continue; // 원문은 이미 뽑아 둠
     if (old && old.none && Date.now() - Date.parse(old.at) < 30 * 86400000) continue; // 사업보고서가 없는 종목은 30일 뒤 다시
     let reps = [];
     try {
@@ -115,10 +142,14 @@ async function main() {
     const addC = addedPurposes(cur.plain), addP = prev ? addedPurposes(prev.plain) : [];
     const newBiz = prev ? addC.filter(a => !addP.some(b => normName(b.name) === normName(a.name))) : [];
     info[sc] = { y: cur.y, n: cur.n, prevY: prev ? prev.y : null, newBiz, corp: name };
-    reqs.push(request(sc, name, { y: cur.y, text: cur.sec.slice(0, CUR_CHARS) }, prev ? { y: prev.y, text: prev.sec.slice(0, PREV_CHARS) } : null));
+    writeFileSync(path.join(SRC, sc + '.json'), JSON.stringify({ corp: name, sc, y: cur.y, n: cur.n, prevY: prev ? prev.y : null, newBiz, overview: overview(cur.sec), mix: mixSents(cur.sec), cand: prev ? newSents(cur.sec, prev.sec) : [] }));
+    if (AI) reqs.push(request(sc, name, { y: cur.y, text: cur.sec.slice(0, CUR_CHARS) }, prev ? { y: prev.y, text: prev.sec.slice(0, PREV_CHARS) } : null));
+    else reqs.push(null);
   }
-  console.log(`[사업의 내용] 요약할 종목 ${reqs.length}개 · OpenDART 요청 약 ${dart}건`);
-  if (!reqs.length) return;
+  console.log(`[사업의 내용] 원문을 뽑은 종목 ${reqs.length}개 · OpenDART 요청 약 ${dart}건`);
+  if (!AI || !reqs.length) return;
+  const { default: Anthropic } = await import('@anthropic-ai/sdk');
+  const client = new Anthropic();
   const batch = await client.messages.batches.create({ requests: reqs });
   console.log('[사업의 내용] 묶음 요청', batch.id);
   let b = batch;
@@ -153,7 +184,7 @@ export async function collect(client, id, info) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   // 지난번에 기다리다 멈춘 묶음 요청이 있으면 먼저 결과를 받습니다(이미 낸 요청이라 추가 비용 없음).
   const pend = path.join(OUT, '_pending.json');
-  if (process.env.CONFIRM === '업데이트 실시' && existsSync(pend) && process.env.ANTHROPIC_API_KEY) {
+  if (process.env.BIZ_AI === '1' && existsSync(pend) && process.env.ANTHROPIC_API_KEY) {
     const { default: Anthropic } = await import('@anthropic-ai/sdk');
     const client = new Anthropic(), p = JSON.parse(readFileSync(pend, 'utf8'));
     const b = await client.messages.batches.retrieve(p.id);

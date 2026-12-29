@@ -441,7 +441,7 @@ async function load(refresh) {
   if (!info || !info.hasKey) { $('stat').textContent = 'OpenDART 인증키를 먼저 넣어 주세요.'; openDlg(); return; }
   try {
     data = await call('getData', ymd); render();
-    if (location.hash === '#verify' && !window.__verOpened) { window.__verOpened = 1; openVerify(); } // 주소 끝에 #verify를 붙이면 검증 화면으로 바로
+    if (/^#verify(-\d{8})?$/.test(location.hash) && !window.__verOpened) { window.__verOpened = 1; openVerify(); } // 주소 끝에 #verify를 붙이면 검증 화면으로 바로
     const age = data.updated ? Date.now() - new Date(data.updated.replace(' ', 'T') + ':00+09:00').getTime() : Infinity;
     const stale = ymd === (info.today || localYmd()) && age > 15 * 60000 && !info.auto;
     if (refresh || data.empty || data.pending || stale) await pump(ymd);
@@ -1265,7 +1265,7 @@ const DEMO = {
   if (!GAS && !STATIC) $('demo').hidden = false;
   if (STATIC) $('set').hidden = true;
   $('day').value = toIn(localYmd()); dayLbl();
-  try { info = await call('appInfo'); if (info && info.today) $('day').value = toIn(info.today); $('ver').textContent = info && info.ver ? '앱 ' + info.ver : '앱 버전 확인 안 됨(예전 코드)'; }
+  try { info = await call('appInfo'); if (info && info.today) $('day').value = toIn(info.today); { const hm = location.hash.match(/^#verify-(\d{8})$/); if (hm) $('day').value = toIn(hm[1]); } $('ver').textContent = info && info.ver ? '앱 ' + info.ver : '앱 버전 확인 안 됨(예전 코드)'; }
   catch (e) { $('stat').textContent = '오류: ' + (e && e.message || e); return; }
   load(false);
 })();

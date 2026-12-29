@@ -25,6 +25,10 @@ on:
         description: '점검용 접수번호'
         required: false
         default: ''
+      chg_debug:
+        description: '최대주주 변경 공시 점검 날짜'
+        required: false
+        default: ''
       pf_debug:
         description: '종목설명 예상치 점검용 종목코드'
         required: false
@@ -81,6 +85,7 @@ jobs:
           DEBUG_DOC: ${{ github.event.inputs.debug_doc }}
           BIZ: ${{ github.event.inputs.biz }}
           PF_DEBUG: ${{ github.event.inputs.pf_debug }}
+          CHG_DEBUG: ${{ github.event.inputs.chg_debug }}
           BIZ_FROM: '6\. 주요계약'
       - name: 자료 저장
         if: always()

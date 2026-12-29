@@ -176,6 +176,19 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     { const V = out.verify || []; const bad = V.filter(v => v.ok === false); console.log(`[검증] ${ymd} 공시 ${V.length}건 · 일치 ${V.filter(v => v.ok).length} · 다름 ${bad.length} · 대조 줄 없음 ${V.filter(v => v.ok == null).length}`); bad.slice(0, 15).forEach(v => console.log('[검증 다름]', v.corp, v.k, v.flr, v.n, v.why)); }
     console.log(`done ${ymd}: ${out.items.length} items`);
     try { fixCases(ctx); } catch (e) { console.log('[고친 사례] 오류', e.message); }
+    if (process.env.CHG_DEBUG) { // 최대주주 변경 공시 점검: 그날 거래소 공시에서 찾아 표를 찍음
+      try {
+        const ymd0 = process.env.CHG_DEBUG, hits = [];
+        for (let page = 1; page < 30; page++) {
+          const j = ctx.dartJson_('list.json', { bgn_de: ymd0, end_de: ymd0, pblntf_ty: 'I', page_no: page, page_count: 100 });
+          (j.list || []).forEach(x => { if (/최대주주/.test(x.report_nm) && !/소유주식변동/.test(x.report_nm.replace(/\s/g, ''))) hits.push(x); });
+          if (page >= Number(j.total_page || 1)) break;
+        }
+        hits.forEach(x => console.log('chgdbg list', x.rcept_no, x.corp_name, x.stock_code, x.report_nm, x.flr_nm));
+        const pick = hits.slice(0, 4), texts = ctx.fetchDocs_(pick.map(x => x.rcept_no));
+        pick.forEach(x => { const t = texts[x.rcept_no] || ''; ctx.titledTables_(t).forEach((tb, ti) => { console.log('chgdbg title', x.rcept_no, ti, JSON.stringify(tb.title.slice(-50))); tb.rows.slice(0, 30).forEach(c => console.log('chgdbg tbl', x.rcept_no, ti, JSON.stringify(c).slice(0, 300))); }); });
+      } catch (e) { console.log('chgdbg 오류', e.message); }
+    }
     if (process.env.PF_DEBUG) { // 종목설명 예상치 점검: 와이즈리포트 표 머리와 매출액·영업이익 줄
       try {
         const code = process.env.PF_DEBUG;

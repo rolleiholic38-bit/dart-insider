@@ -821,7 +821,18 @@ function kindOf_(reportNm) {
 
 /** 최대주주 변경 관련 거래소 공시: 변경 / 양수도(변경을 수반하는 주식양수도 계약) / 담보(담보제공 계약) / 담보해소 */
 function chgKind_(reportNm) { return kindOf_(reportNm) === 'chg' ? '변경' : null; }
-var PV_CHG = 3; // 3: 세부변경내역으로 증여·매수 줄 만들기
+var PV_CHG = 4; // 3: 세부변경내역으로 증여·매수 줄 만들기, 4: 제3자배정 유상증자 등 장내매수가 아닌 변경은 기록 안 함
+/** 최대주주 변경 사유 → 'G' 증여, 'B' 매수, null 기록 안 함.
+ 사용자 기준(12-29): 증여 아니면 매수. 단, 제3자배정 유상증자처럼 장내매수가 아닌 변경은 기록하지 않아요.
+ 장외 주식양수도(최대주주 지분을 사들인 것)는 매수로 둡니다. 사유를 알 수 없으면 기록하지 않아요. */
+var CHG_NOTBUY_RE = /(유상증자|제3자\s*배정|신주|증자|전환|인수권|행사|합병|분할|상속|감자|담보권|담보\s*실행|반대매매|소각|현물\s*출자|출자|교환|공개\s*매수|경매|임의\s*처분|사망|의결권|공동\s*보유|특별관계|회생|출자전환)/;
+function chgWhyKind_(why) {
+  var w = String(why || '').replace(/\s+/g, ' ');
+  if (/(증여|수증)/.test(w)) return 'G';
+  if (CHG_NOTBUY_RE.test(w)) return null;
+  if (/(매수|매입|취득|양수|양도|매각|매도)/.test(w)) return 'B';
+  return null;
+}
 
 /** 최대주주 변경 공시 원문 읽기: 표의 "항목 | 값" 줄에서 필요한 값만 */
 function parseChg_(reportNm, xml) {
@@ -872,11 +883,12 @@ function parseChg_(reportNm, xml) {
     out.rows = out.rows.slice(0, 12);
   });
   // 사람별 주식 수 변화 → 내부자 공시와 같은 줄. 사유에 증여·수증이 있으면 증여, 아니면 매수(줄면 매도)로 봅니다.
-  var gift = /(증여|수증)/.test(out.why || ''), dm = String(out.date || '').match(/(\d{4})\D?(\d{1,2})\D?(\d{1,2})/);
+  var wk = chgWhyKind_(out.why), gift = wk === 'G', dm = String(out.date || '').match(/(\d{4})\D?(\d{1,2})\D?(\d{1,2})/);
+  if (!wk) out.skip = 1; // 장내매수·증여가 아닌 변경(제3자배정 유상증자 등): 줄을 만들지 않아 카드에 안 나와요.
   var dt = dm ? dm[1] + pad2_(dm[2]) + pad2_(dm[3]) : '';
   out.rows.forEach(function (r) {
     var q = (r.aq || 0) - (r.bq || 0);
-    if (!q) return;
+    if (!q || !wk) return;
     var c = gift ? (q > 0 ? 'GI' : 'GO') : (q > 0 ? 'B' : 'S');
     var lbl = gift ? (q > 0 ? '수증(+)' : '증여(-)') : (q > 0 ? '최대주주변경 취득(+)' : '최대주주변경 처분(-)');
     out.l.push({ c: c, r: lbl, d: dt, w: r.w, k: '', b: r.bq || 0, q: q, a: r.aq || 0, p: null });

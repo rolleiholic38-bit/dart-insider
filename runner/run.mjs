@@ -175,7 +175,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     const { ymd, out } = runOnce(ctx, process.env.YMD);
     { const V = out.verify || []; const bad = V.filter(v => v.ok === false); console.log(`[검증] ${ymd} 공시 ${V.length}건 · 일치 ${V.filter(v => v.ok).length} · 다름 ${bad.length} · 대조 줄 없음 ${V.filter(v => v.ok == null).length}`); bad.slice(0, 15).forEach(v => console.log('[검증 다름]', v.corp, v.k, v.flr, v.n, v.why)); }
     console.log(`done ${ymd}: ${out.items.length} items`);
-    { const cg = out.chg || []; console.log(`[최대주주 변경] ${ymd} ${cg.length}건`); cg.slice(0, 12).forEach(c => console.log('[최대주주 변경]', c.corp, c.sub, JSON.stringify({ b: c.b, a: c.a, why: (c.why || '').slice(0, 60), seller: c.seller, buyer: c.buyer, dq: c.dq, damt: c.damt, owner: c.owner, loan: c.loan, wait: c.wait }))); }
+    { const cg = (out.items || []).filter(i => i.kind === 'chg' || (i.group || []).some(g => g.kind === 'chg')); console.log(`[최대주주변경] ${ymd} 카드 ${cg.length}건`, cg.map(i => i.corp + ':' + (i.gift ? '증여' : '') + (i.buy ? '매수' : '')).join(' ')); }
     try { fixCases(ctx); } catch (e) { console.log('[고친 사례] 오류', e.message); }
     if (process.env.CHG_DEBUG) { // 최대주주 변경 공시 점검: 그날 거래소 공시에서 찾아 표를 찍음
       try {
@@ -221,7 +221,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
         const dow = new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6))).getUTCDay();
         if (dow === 0 || dow === 6) continue;
         let r = res.get('r:' + d);
-        if (r && !r.pending && r.rv === ctx.INST_V && (r.fxh || '') === ctx.FIXH && Array.isArray(r.chg)) continue; // 규칙이나 고른 값이 바뀌었으면 지난 날짜도 다시 만듭니다
+        if (r && !r.pending && r.rv === ctx.INST_V && (r.fxh || '') === ctx.FIXH && r.ck === 2) continue; // 규칙이나 고른 값이 바뀌었으면 지난 날짜도 다시 만듭니다
         try {
           do { r = ctx.refresh(d, Math.max(30000, Math.min(270000, until - Date.now()))); G.persist(); console.log(`지난 날짜 ${d}: ${r.items.length}건, 남은 작업 ${JSON.stringify(r.pending)}`); } while (r.pending && Date.now() < until);
         } catch (e) { console.log('지난 날짜 오류', d, e.message); break; }

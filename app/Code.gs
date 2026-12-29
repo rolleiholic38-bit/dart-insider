@@ -1402,7 +1402,8 @@ function consensus_(code, wiseHtml) {
       }
       return cols.map(function () { return null; });
     };
-    var rv = pick(/^매출액/), op = pick(/^영업이익$/), ni = pick(/^당기순이익$/);
+    var rv = pick(/^매출액/), op = pick(/^영업이익$/), op2 = pick(/^영업이익\(발표기준\)$/), ni = pick(/^당기순이익$/);
+    op = op.map(function (v, i) { return v == null ? op2[i] : v; }); // 예상치는 "영업이익(발표기준)" 줄에만 있는 경우가 많음
     var pe = pick(/^PER/), pb = pick(/^PBR/);
     out.val = [];
     cols.forEach(function (c, i) { if (!c.e) out.val.push({ t: c.t, per: pe[i], pbr: pb[i] }); });

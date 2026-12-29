@@ -29,10 +29,12 @@ export function plainText(xml) {
 export function bizSection(plain) {
   const lines = plain.split('\n').map(l => l.trim());
   let a = -1;
-  for (let i = 0; i < lines.length; i++) if (/^II\.\s*사업의\s*내용$/.test(lines[i])) a = i; // 마지막 제목 줄(목차 다음 본문)
-  if (a < 0) { const i = lines.findIndex(l => /^1\.\s*(\(제조서비스업\))?\s*사업의\s*개요/.test(l)); a = i; }
+  for (let i = 0; i < lines.length; i++) if (/^(II|Ⅱ)\.\s*사업의\s*내용$/.test(lines[i])) a = i; // 마지막 제목 줄(목차 다음 본문)
+  if (a < 0) for (let i = 0; i < lines.length; i++) if (/^(II|Ⅱ)\.?\s*사업의\s*내용/.test(lines[i]) && lines[i].length < 40) a = i;
+  if (a < 0) { const i = lines.findIndex(l => /^1\.\s*(\(.*?\))?\s*사업의\s*개요/.test(l)); a = i; }
+  if (a < 0) { const i = lines.findIndex(l => /사업의\s*개요/.test(l) && l.length < 40 && !/참조|참고/.test(l)); a = i; }
   if (a < 0) return '';
-  let b = lines.findIndex((l, i) => i > a && /^III\.\s*재무에\s*관한\s*사항/.test(l));
+  let b = lines.findIndex((l, i) => i > a && /^(III|Ⅲ)\.?\s*재무에\s*관한\s*사항/.test(l));
   if (b < 0) b = lines.length;
   return lines.slice(a, b).filter(Boolean).join('\n');
 }
@@ -114,8 +116,28 @@ async function main() {
   const lastYear = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy')) - 1;
   let dart = 0;
   const reqs = [], info = {};
+  // 여러 종목의 사업보고서 파일을 한꺼번에 받습니다(한 종목씩 받으면 파일이 커서 느림).
+  let todo = [];
+  const flush = () => {
+    if (!todo.length) return;
+    let texts = {};
+    try { texts = ctx.fetchDocs_(todo.flatMap(t => t.reps.map(r => r.n))); } catch (e) { console.log('[사업의 내용] 원문 받기 오류', e.message); }
+    for (const { sc, name, reps } of todo) {
+      const docs = reps.map(r => { const p = plainText(texts[r.n]); return { y: r.y, n: r.n, plain: p, sec: bizSection(p) }; }).filter(d => d.sec);
+      if (!docs.length) { console.log('[사업의 내용] II장을 찾지 못함', sc, name); continue; }
+      const cur = docs[0], prev = docs[1] && docs[1].y < cur.y ? docs[1] : null;
+      // 신사업: 올해 정관 사업목적 추가 항목 중 작년에 없던 것
+      const addC = addedPurposes(cur.plain), addP = prev ? addedPurposes(prev.plain) : [];
+      const newBiz = prev ? addC.filter(a => !addP.some(b => normName(b.name) === normName(a.name))) : [];
+      info[sc] = { y: cur.y, n: cur.n, prevY: prev ? prev.y : null, newBiz, corp: name };
+      writeFileSync(path.join(SRC, sc + '.json'), JSON.stringify({ corp: name, sc, y: cur.y, n: cur.n, prevY: prev ? prev.y : null, newBiz, overview: overview(cur.sec), mix: mixSents(cur.sec), cand: prev ? newSents(cur.sec, prev.sec) : [] }));
+      if (AI) reqs.push(request(sc, name, { y: cur.y, text: cur.sec.slice(0, CUR_CHARS) }, prev ? { y: prev.y, text: prev.sec.slice(0, PREV_CHARS) } : null));
+      else reqs.push(null);
+    }
+    todo = [];
+  };
   for (const x of list) {
-    if (reqs.length >= LIMIT || dart + 3 > DART_BUDGET || Date.now() - T0 > 40 * 60000) break;
+    if (reqs.length + todo.length >= LIMIT || dart + 3 > DART_BUDGET || Date.now() - T0 > 45 * 60000) break;
     const [sc, cc, name] = x, f = path.join(OUT, sc + '.json');
     const old = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null;
     if (old && old.y >= lastYear) continue; // 이미 최신 사업보고서로 요약함(1년에 한 번)
@@ -134,18 +156,10 @@ async function main() {
     if (!reps.length) { writeFileSync(f, JSON.stringify({ none: 1, at: new Date().toISOString() })); continue; }
     if (old && old.y >= reps[0].y) continue;
     dart += reps.length;
-    const texts = ctx.fetchDocs_(reps.map(r => r.n));
-    const docs = reps.map(r => { const p = plainText(texts[r.n]); return { y: r.y, n: r.n, plain: p, sec: bizSection(p) }; }).filter(d => d.sec);
-    if (!docs.length) { console.log('[사업의 내용] II장을 찾지 못함', sc, name); continue; }
-    const cur = docs[0], prev = docs[1] && docs[1].y < cur.y ? docs[1] : null;
-    // 신사업: 올해 정관 사업목적 추가 항목 중 작년에 없던 것
-    const addC = addedPurposes(cur.plain), addP = prev ? addedPurposes(prev.plain) : [];
-    const newBiz = prev ? addC.filter(a => !addP.some(b => normName(b.name) === normName(a.name))) : [];
-    info[sc] = { y: cur.y, n: cur.n, prevY: prev ? prev.y : null, newBiz, corp: name };
-    writeFileSync(path.join(SRC, sc + '.json'), JSON.stringify({ corp: name, sc, y: cur.y, n: cur.n, prevY: prev ? prev.y : null, newBiz, overview: overview(cur.sec), mix: mixSents(cur.sec), cand: prev ? newSents(cur.sec, prev.sec) : [] }));
-    if (AI) reqs.push(request(sc, name, { y: cur.y, text: cur.sec.slice(0, CUR_CHARS) }, prev ? { y: prev.y, text: prev.sec.slice(0, PREV_CHARS) } : null));
-    else reqs.push(null);
+    todo.push({ sc, name, reps });
+    if (todo.length >= 6) flush();
   }
+  flush();
   console.log(`[사업의 내용] 원문을 뽑은 종목 ${reqs.length}개 · OpenDART 요청 약 ${dart}건`);
   if (!AI || !reqs.length) return;
   const { default: Anthropic } = await import('@anthropic-ai/sdk');

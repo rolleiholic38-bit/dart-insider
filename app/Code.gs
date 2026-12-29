@@ -845,14 +845,16 @@ function chgKind_(reportNm) {
   if (/담보/.test(nm)) return /(해제|취소|해소)/.test(nm) ? '담보해소' : '담보';
   return '변경';
 }
-var PV_CHG = 1;
+var PV_CHG = 2; // 2: 정정 공시의 본문 표 찾기
 
 /** 최대주주 변경 공시 원문 읽기: 표의 "항목 | 값" 줄에서 필요한 값만 */
 function parseChg_(reportNm, xml) {
   var T = tables_(xml), out = { t: 'chg', sub: chgKind_(reportNm) || '변경', l: [], v: PV_CHG, b: {}, a: {}, rows: [] };
   var lab = function (c) { return norm_(c).replace(/^[\-\d.\s()가-하]{0,4}[.)]\s*/, '').replace(/^-/, ''); };
   var st = null;
-  (T[0] || []).forEach(function (r) {
+  // 정정 공시는 맨 앞에 정정 사항 표가 있어, 본문 표(변경내용·담보제공자·계약 당사자 등이 있는 표)를 찾습니다.
+  var main = T.filter(function (rows) { return rows.some(function (r) { return r.some(function (c) { return /^(1\.)?\s*(변경내용|담보제공자\(최대주주\)관련사항|주식담보계약해소내역|계약당사자)/.test(norm_(c)); }); }); })[0] || T[0] || [];
+  main.forEach(function (r) {
     var cells = r.map(function (c) { return String(c).trim(); }).filter(function (c) { return c !== ''; });
     if (cells.length < 2) return;
     var key = cells.slice(0, -1).map(lab).join(''), val = cells[cells.length - 1];
@@ -884,8 +886,8 @@ function parseChg_(reportNm, xml) {
     else if (/차입금\(원\)$/.test(key) && num_(val)) out.borrow = num_(val);
   });
   // 세부변경내역: 성명 | 관계 | 변경전 주식수 | 지분율 | 변경후 주식수 | 지분율
-  T.slice(1).forEach(function (rows) {
-    if (out.rows.length || !rows.some(function (r) { return r.some(function (c) { return /^관계$/.test(norm_(c)); }); })) return;
+  T.forEach(function (rows) {
+    if (rows === main || out.rows.length || !rows.some(function (r) { return r.some(function (c) { return /^관계$/.test(norm_(c)); }); })) return;
     rows.forEach(function (r) {
       if (r.length < 6 || !/[가-힣A-Za-z]/.test(r[0]) || /성명/.test(r[0])) return;
       var n = function (x) { return /^\s*-\s*$/.test(x) ? 0 : num_(x); };

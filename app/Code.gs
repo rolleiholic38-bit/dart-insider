@@ -896,6 +896,9 @@ function verifyDoc_(k, xml, parsed) {
   var sum = { B: 0, S: 0, GO: 0, GI: 0, X: 0 }, rowsN = 0, bad = 0, seenRow = {};
   T.forEach(function (t) {
     var lastR = null; // 사유 칸이 여러 줄에 걸쳐 합쳐진 경우(rowspan) 앞 줄의 사유를 이어 씁니다
+    // 사람마다 표를 따로 두고 맨 위에 "성명 | 홍길동"으로 적는 신고서(최대주주등소유주식변동신고서)
+    var tWho = '';
+    t.rows.forEach(function (r) { for (var ci = 0; ci + 1 < r.length && !tWho; ci++) if (/^성\s*명$/.test(String(r[ci]).replace(/\s+/g, '')) && /[가-힣A-Za-z]/.test(r[ci + 1])) tWho = String(r[ci + 1]).trim(); });
     t.rows.forEach(function (row) {
       if (row.some(function (c) { return /합\s*계|소\s*계/.test(c); })) return; // 합계 줄은 세지 않음
       // 사유 칸: 끝이 (+)/(-)인 글자, 또는 사유 낱말. 머리칸(단가·비고·변동일·종류·방법 등)은 사유가 아님.
@@ -914,7 +917,7 @@ function verifyDoc_(k, xml, parsed) {
         if (Math.abs(a + dlt - b) <= 1 && (Math.abs(dlt) >= 1) && !/\d{4}[.\-\/년]/.test(row[i + 1])) {
           found = true;
           // 같은 줄(변동 전·증감·변동 후가 같은 줄)이 요약표와 세부표에 두 번 실리면 한 번만
-          var who2 = row.filter(function (c) { return /[가-힣A-Za-z]/.test(c) && c !== reason; })[0] || '';
+          var who2 = tWho || row.filter(function (c) { return /[가-힣A-Za-z]/.test(c) && c !== reason && !/(주식|보통주|우선주|의결권|종류)/.test(c); })[0] || '';
           var rk2 = who2.replace(/\s+/g, '') + '|' + reasonKind_(reason) + '|' + a + '|' + dlt + '|' + b;
           if (!seenRow[rk2]) { seenRow[rk2] = 1; sum[reasonKind_(reason)] += Math.abs(dlt); rowsN++; }
         }

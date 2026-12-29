@@ -161,6 +161,8 @@ export function exportSite(ctx) {
   writeFileSync(path.join(SITE, 'index.html'), html);
   writeFileSync(path.join(SITE, '.nojekyll'), '');
   try { writeFileSync(path.join(SITE, 'data/fix.json'), readFileSync(path.join(ROOT, 'fix', 'fix.json'))); } catch (e) {} // 고른 기록(열쇠 없는 기기에서 보기)
+  // 사업의 내용 요약(bizdata, 관리자가 수동 실행한 결과)
+  try { const bd = path.join(ROOT, 'bizdata'); if (existsSync(bd)) { mkdirSync(path.join(SITE, 'data/biz'), { recursive: true }); for (const f of readdirSync(bd)) if (/^\d{6}\.json$/.test(f)) writeFileSync(path.join(SITE, 'data/biz', f), readFileSync(path.join(bd, f))); } } catch (e) {}
   try { mkdirSync(path.join(SITE, 'data/macro'), { recursive: true }); writeFileSync(path.join(SITE, 'data/macro/photo.json'), readFileSync(path.join(ROOT, 'app', 'macro_photo.json'))); } catch (e) {}
   try { console.log('거시지표 날짜', exportBreadth(SITE)); } catch (e) { console.log('거시지표 내보내기 오류', e.message); }
   try { console.log('종목검색 파일', exportSearch(SITE)); } catch (e) { console.log('종목검색 내보내기 오류', e.message); }
@@ -174,6 +176,19 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     { const V = out.verify || []; const bad = V.filter(v => v.ok === false); console.log(`[검증] ${ymd} 공시 ${V.length}건 · 일치 ${V.filter(v => v.ok).length} · 다름 ${bad.length} · 대조 줄 없음 ${V.filter(v => v.ok == null).length}`); bad.slice(0, 15).forEach(v => console.log('[검증 다름]', v.corp, v.k, v.flr, v.n, v.why)); }
     console.log(`done ${ymd}: ${out.items.length} items`);
     try { fixCases(ctx); } catch (e) { console.log('[고친 사례] 오류', e.message); }
+    if (process.env.PF_DEBUG) { // 종목설명 예상치 점검: 와이즈리포트 표 머리와 매출액·영업이익 줄
+      try {
+        const code = process.env.PF_DEBUG;
+        const w = G.UrlFetchApp.fetch('https://navercomp.wisereport.co.kr/v2/company/c1010001.aspx?cmp_cd=' + code, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.naver.com/' } }).getContentText('UTF-8');
+        const m = w.match(/encparam\s*[:=]\s*['"]([^'"]+)['"]/);
+        const u = 'https://navercomp.wisereport.co.kr/v2/company/ajax/cF1001.aspx?cmp_cd=' + code + '&fin_typ=0&freq_typ=Y' + (m ? '&encparam=' + encodeURIComponent(m[1]) : '');
+        const t = G.UrlFetchApp.fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://navercomp.wisereport.co.kr/v2/company/c1010001.aspx?cmp_cd=' + code } }).getContentText('UTF-8');
+        ctx.tables_(t).forEach((rows, ti) => rows.slice(0, 8).forEach(r => console.log('pfdbg', ti, JSON.stringify(r).slice(0, 400))));
+        console.log('pfdbg est', JSON.stringify(ctx.consensus_(code, w)).slice(0, 800));
+        const f = G.UrlFetchApp.fetch('https://m.stock.naver.com/api/stock/' + code + '/finance/annual', { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://m.stock.naver.com/' } }).getContentText('UTF-8');
+        console.log('pfdbg annual', f.slice(0, 1500));
+      } catch (e) { console.log('pfdbg 오류', e.message); }
+    }
     if (process.env.BIZ) { try { debugBiz(ctx, process.env.BIZ.split(/[,\s]+/).filter(Boolean)); } catch (e) { console.log('biz 오류', e.message); } }
     { // DEBUG_CODE가 없으면 runner/debug.txt에 적힌 종목코드를 정기 실행에서도 찍어 봅니다.
       let codes = process.env.DEBUG_CODE ? [process.env.DEBUG_CODE] : [];

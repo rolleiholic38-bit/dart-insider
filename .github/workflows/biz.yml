@@ -1,0 +1,61 @@
+name: 사업의 내용 요약 (수동 실행 전용)
+
+# AI 사용료가 드는 작업이라 정기 실행에는 넣지 않았어요. 관리자가 "업데이트 실시"라고 적어 직접 실행할 때만 돕니다.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: '실행하려면 "업데이트 실시"라고 적어 주세요'
+        required: true
+        default: ''
+      codes:
+        description: '특정 종목만(종목코드, 쉼표로). 비우면 시가총액 큰 순서로'
+        required: false
+        default: ''
+      limit:
+        description: '이번에 요약할 종목 수(비우면 1000)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dart-biz
+  cancel-in-progress: false
+
+jobs:
+  biz:
+    if: ${{ github.event.inputs.confirm == '업데이트 실시' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Claude SDK 설치
+        run: npm install --no-save --no-package-lock @anthropic-ai/sdk
+      - name: 저장해 둔 자료 불러오기(읽기만)
+        uses: actions/cache/restore@v4
+        with:
+          path: store
+          key: store-biz-${{ github.run_id }}
+          restore-keys: store-
+      - name: 사업보고서 읽고 요약
+        run: node runner/biz.mjs
+        env:
+          CONFIRM: ${{ github.event.inputs.confirm }}
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BIZ_CODES: ${{ github.event.inputs.codes }}
+          BIZ_LIMIT: ${{ github.event.inputs.limit }}
+      - name: 요약 저장(저장소에 올림)
+        if: always()
+        run: |
+          git config user.name "dart-biz"
+          git config user.email "dart-biz@users.noreply.github.com"
+          git add bizdata || true
+          if git diff --cached --quiet; then echo "바뀐 요약 없음"; exit 0; fi
+          git commit -m "사업의 내용 요약 갱신"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; done

@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-29 v43';
+var APP_VERSION = '12-29 v44';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -501,24 +501,42 @@ function planDates_(per, fallback) {
   while ((m = re.exec(String(per || '')))) ds.push(m[1] + pad2_(m[2]) + pad2_(m[3]));
   return { a: ds[0] || fallback, b: ds[ds.length - 1] || '' };
 }
+// 계획서의 "수증자 : 갑, 을" / "증여자:병" 같은 상대방 칸에서 이름만 뽑습니다.
+function planNames_(who) {
+  var out = [];
+  (who || []).forEach(function (s) {
+    String(s || '').replace(/(수증자|증여자|상대방|거래상대방)\s*[:：]?/g, ',').split(/[,，、\/]|\s외\s|\s및\s/).forEach(function (x) {
+      x = x.replace(/외\s*\d+\s*인|등$|\(.*?\)/g, '').trim(); if (x.length >= 2) out.push(personKey_(x));
+    });
+  });
+  return out;
+}
 function planAdd_(rows, docs, list, ymd, price, shares) {
   var o = { buy: 0, gift: 0, buyPct: 0, giftPct: 0, top: 0, topW: '' }, per = {};
   // 같은 증여를 주는 쪽·받는 쪽이 다 계획을 내면 주는 쪽만, 받는 쪽만 냈으면 받는 쪽 계획을 셉니다.
-  var giveQ = {};
-  (rows || []).forEach(function (r) { var d = r.k === 'plan' && docs.get('d:' + r.n); if (d && !d.err && d.t === 'plan' && d.c === 'G' && !/수증|\(\+\)/.test(d.typ || '')) giveQ[d.q] = 1; });
+  // 같은 증여인지는 수량이 같거나(1:1), 주는 쪽 계획의 수증자에 받는 쪽이 있거나, 받는 쪽 계획의 증여자가 주는 쪽인 것으로 봅니다(1명이 여러 명에게 나눠 준 경우).
+  var giveQ = {}, givers = [];
+  (rows || []).forEach(function (r) {
+    var d = r.k === 'plan' && docs.get('d:' + r.n);
+    if (d && !d.err && d.t === 'plan' && d.c === 'G' && !/수증|\(\+\)/.test(d.typ || '')) { giveQ[d.q] = 1; givers.push({ f: personKey_(r.f), to: planNames_(d.who) }); }
+  });
   (rows || []).forEach(function (r) {
     if (r.k !== 'plan') return;
     var d = docs.get('d:' + r.n);
     if (!d || d.err || d.t !== 'plan' || !d.q) return;
     var pd = planDates_(d.per, r.d);
     if (pd.b ? pd.b < ymd : r.d < ymdShift_(ymd, -60)) return; // 끝난 계획
-    var isG = d.c === 'G';
-    if (isG && /수증|\(\+\)/.test(d.typ || '') && giveQ[d.q]) return; // 주는 쪽 계획이 따로 있으면 받는 쪽은 세지 않음
-    var who = (d.who && d.who.length ? d.who : [r.f]).map(personKey_);
+    var isG = d.c === 'G', recv = isG && /수증|\(\+\)/.test(d.typ || '');
+    if (recv) {
+      var me = personKey_(r.f), from = planNames_(d.who);
+      if (giveQ[d.q] || givers.some(function (g) { return g.to.indexOf(me) >= 0 || from.indexOf(g.f) >= 0; })) return; // 주는 쪽 계획이 따로 있으면 받는 쪽은 세지 않음
+    }
+    // 이 계획에 나오는 사람: 낸 사람과 상대방(증여는 실제 거래 줄이 "주는 사람 → 받는 사람"으로 적힘)
+    var who = isG ? [personKey_(r.f)].concat(planNames_(d.who)) : (d.who && d.who.length ? d.who : [r.f]).map(personKey_);
     var used = 0;
     (list || []).forEach(function (e) {
       if (e.c !== (isG ? 'G' : 'B') || !e.d || e.d < pd.a || (pd.b && e.d > pd.b)) return;
-      var w = personKey_(String(e.w || '').split('→')[0]);
+      var w = isG ? personKey_(e.w) : personKey_(String(e.w || '').split('→')[0]);
       if (who.some(function (k) { return k && (w === k || w.indexOf(k) >= 0); })) used += e.q || 0;
     });
     var rem = Math.max(0, d.q - used); if (!rem) return;

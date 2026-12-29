@@ -28,15 +28,23 @@ export function plainText(xml) {
 // II. 사업의 내용 ~ III. 재무에 관한 사항 (목차·참조 문구가 아닌 실제 제목 줄)
 export function bizSection(plain) {
   const lines = plain.split('\n').map(l => l.trim());
-  let a = -1;
-  for (let i = 0; i < lines.length; i++) if (/^(II|Ⅱ)\.\s*사업의\s*내용$/.test(lines[i])) a = i; // 마지막 제목 줄(목차 다음 본문)
-  if (a < 0) for (let i = 0; i < lines.length; i++) if (/^(II|Ⅱ)\.?\s*사업의\s*내용/.test(lines[i]) && lines[i].length < 40) a = i;
-  if (a < 0) { const i = lines.findIndex(l => /^1\.\s*(\(.*?\))?\s*사업의\s*개요/.test(l)); a = i; }
-  if (a < 0) { const i = lines.findIndex(l => /사업의\s*개요/.test(l) && l.length < 40 && !/참조|참고/.test(l)); a = i; }
-  if (a < 0) return '';
-  let b = lines.findIndex((l, i) => i > a && /^(III|Ⅲ)\.?\s*재무에\s*관한\s*사항/.test(l));
-  if (b < 0) b = lines.length;
-  return lines.slice(a, b).filter(Boolean).join('\n');
+  // 시작 후보: "II. 사업의 내용" 제목 줄, 또는 "1. 사업의 개요" 줄(참조·참고 문구는 빼고). 목차나 "~부분을 참조" 같은 줄을 잘못 집지 않도록
+  // 후보마다 다음 "III. 재무에 관한 사항"까지 잘라 보고, 가장 긴 것을 씁니다.
+  const isRef = l => /참조|참고|『|』|「|」/.test(l) || l.length >= 40;
+  const starts = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (isRef(l)) continue;
+    if (/^(II|Ⅱ)\.?\s*사업의\s*내용/.test(l) || /^1\.\s*(\(.*?\))?\s*사업의\s*개요/.test(l)) starts.push(i);
+  }
+  let best = '';
+  for (const a of starts) {
+    let b = lines.findIndex((l, i) => i > a && /^(III|Ⅲ)\.?\s*재무에\s*관한\s*사항/.test(l) && l.length < 40);
+    if (b < 0) b = lines.length;
+    const t = lines.slice(a, b).filter(Boolean).join('\n');
+    if (t.length > best.length) best = t;
+  }
+  return best;
 }
 // 정관 "사업목적 추가 현황표"의 항목: { name, why }
 export function addedPurposes(plain) {
@@ -53,9 +61,20 @@ const normName = s => String(s).replace(/[\s·ㆍ,.()]/g, '');
 const sents = t => String(t).split(/\n|(?<=다\.)\s*/).map(x => x.trim()).filter(x => x.length > 25 && x.length < 400 && !/^※|참고하시기|참조하시기/.test(x));
 // 사업의 개요 앞부분(요약의 바탕)
 export function overview(sec) {
-  const lines = sec.split('\n'); let a = lines.findIndex(l => /^1\.\s*(\(.*?\))?\s*사업의\s*개요/.test(l)); if (a < 0) a = 0;
+  const lines = sec.split('\n'); let a = lines.findIndex(l => /^1\.\s*(\(.*?\))?\s*사업의\s*개요/.test(l) && !/참조|참고|』/.test(l)); if (a < 0) a = 0;
   let b = lines.findIndex((l, i) => i > a && /^2\.\s*(\(.*?\))?\s*주요\s*제품/.test(l)); if (b < 0) b = lines.length;
   return lines.slice(a, b).join('\n').slice(0, 2200);
+}
+// 회사 자신에 대한 문장(업계 설명이 길어 개요 앞부분에 회사 얘기가 없을 때 쓰는 바탕)
+export function ownSents(sec) {
+  const out = []; let n = 0;
+  for (const s of sents(sec)) {
+    if (!/^(당사|회사|연결회사|연결실체|동사|지배회사|종속회사)|당사(는|의|가|와|를)/.test(s)) continue;
+    if (/참고하|참조하|해당사항|기재하였|작성하였|재작성/.test(s)) continue;
+    const t = s.slice(0, 300); if (out.includes(t)) continue;
+    out.push(t); n += t.length; if (out.length >= 14 || n > 2600) break;
+  }
+  return out;
 }
 // 매출 비중·주요 숫자 문장
 export function mixSents(sec) { return sents(sec).filter(s => /(매출|판매).*\d+(\.\d+)?\s*%|매출(액)?은\s*[\d,.]+\s*(조|억)/.test(s)).slice(0, 4).map(s => s.slice(0, 260)); }
@@ -130,7 +149,7 @@ async function main() {
       const addC = addedPurposes(cur.plain), addP = prev ? addedPurposes(prev.plain) : [];
       const newBiz = prev ? addC.filter(a => !addP.some(b => normName(b.name) === normName(a.name))) : [];
       info[sc] = { y: cur.y, n: cur.n, prevY: prev ? prev.y : null, newBiz, corp: name };
-      writeFileSync(path.join(SRC, sc + '.json'), JSON.stringify({ corp: name, sc, y: cur.y, n: cur.n, prevY: prev ? prev.y : null, newBiz, overview: overview(cur.sec), mix: mixSents(cur.sec), cand: prev ? newSents(cur.sec, prev.sec) : [] }));
+      writeFileSync(path.join(SRC, sc + '.json'), JSON.stringify({ corp: name, sc, y: cur.y, n: cur.n, prevY: prev ? prev.y : null, newBiz, overview: overview(cur.sec), own: ownSents(cur.sec), secLen: cur.sec.length, mix: mixSents(cur.sec), cand: prev ? newSents(cur.sec, prev.sec) : [] }));
       if (AI) reqs.push(request(sc, name, { y: cur.y, text: cur.sec.slice(0, CUR_CHARS) }, prev ? { y: prev.y, text: prev.sec.slice(0, PREV_CHARS) } : null));
       else reqs.push(null);
     }

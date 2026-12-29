@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-29 v41';
+var APP_VERSION = '12-29 v42';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -122,11 +122,13 @@ function runRefresh_(ymd, budget) {
   var since2 = ymdShift_(ymd, -CFG.SCHED_DAYS);
 
   // 1) 그날 공시 목록 (지분공시 + 거래소공시의 최대주주등소유주식변동신고서)
-  var targets = listDay_(ymd).filter(function (x) { return x.stock_code && kindOf_(x.report_nm); });
+  var day = listDay_(ymd), chgT = day.chg || [];
+  var targets = day.filter(function (x) { return x.stock_code && kindOf_(x.report_nm); });
 
-  // 2) 원문 읽기 (아직 안 읽은 것만)
+  // 2) 원문 읽기 (아직 안 읽은 것만). 최대주주 변경 공시도 같이.
   var need = targets.filter(function (x) { var d = docs.get('d:' + x.rcept_no); return needDoc_(d) || (d && !d.err && !d.chk); }) // 검증값이 없는 그날 공시도 다시 읽기
-    .map(function (x) { return { n: x.rcept_no, nm: x.report_nm }; });
+    .map(function (x) { return { n: x.rcept_no, nm: x.report_nm }; })
+    .concat(chgT.filter(function (x) { return needDoc_(docs.get('d:' + x.rcept_no)); }).map(function (x) { return { n: x.rcept_no, nm: x.report_nm }; }));
   var pendingDocs = readDocs_(need, docs, function () { return left() > 20000; });
 
   // 3) 매수·증여가 있는 것만
@@ -231,6 +233,7 @@ function runRefresh_(ymd, budget) {
     scanned: targets.length,
     items: items,
     verify: verifyList_(targets, docs, items),
+    chg: chgList_(chgT, docs, corp, ymd), // 최대주주 변경 공시
     rv: INST_V, // 카드 계산 규칙 버전(바뀌면 지난 날짜도 다시 만듭니다)
     fxh: FIXH, // 사용자가 고른 값 묶음(바뀌면 그 날짜를 다시 만듭니다)
     pending: (pendingDocs + pendingInfo + pendingIns) ? { docs: pendingDocs, info: pendingInfo, insider: pendingIns } : null,
@@ -248,7 +251,7 @@ function runRefresh_(ymd, budget) {
 var PV_PLAN = 7; // 거래계획보고서 해석 버전 (7: '직전 6개월 세부거래내역' 표를 계획으로 읽지 않음)
 var PV_BIG = 5; // 5: 변동 전 '-'·비고 칸 사유
 var PV_MX = 4;  // 최대주주등소유주식변동신고서 해석 버전(표 맨 위 성명 읽기)
-function docVer_(t) { return t === 'plan' ? PV_PLAN : t === 'big' ? PV_BIG : t === 'mx' ? PV_MX : PV; }
+function docVer_(t) { return t === 'chg' ? PV_CHG : t === 'plan' ? PV_PLAN : t === 'big' ? PV_BIG : t === 'mx' ? PV_MX : PV; }
 function needDoc_(d) { return !d || (d.err ? d.err < 3 : d.v !== docVer_(d.t)); }
 
 /** 원문을 묶음으로 읽어 해석해 둡니다. 시간이 모자라면 남은 개수를 돌려줍니다. */
@@ -754,6 +757,7 @@ function listDay_(ymd) {
   var st = store_('corp');
   var key = 'L:' + ymd;
   var c = st.get(key) || { D: { n: 0, seen: [] }, I: { n: 0, seen: [] }, keep: [] };
+  if (c.cv !== 1) { c.D = { n: 0, seen: [] }; c.I = { n: 0, seen: [] }; c.chg = []; c.cv = 1; } // 최대주주 변경 공시를 모으기 시작하면서 그날 목록을 한 번 다시 훑기
   ['D', 'I'].forEach(function (ty) {
     var s = c[ty], seen = {};
     s.seen.forEach(function (n) { seen[n] = 1; });
@@ -766,7 +770,9 @@ function listDay_(ymd) {
       (j.list || []).forEach(function (x) {
         if (seen[x.rcept_no]) return;
         seen[x.rcept_no] = 1; s.seen.push(x.rcept_no); found++;
-        if (x.stock_code && kindOf_(x.report_nm) && (ty === 'D' || kindOf_(x.report_nm) === 'mx'))
+        if (x.stock_code && chgKind_(x.report_nm) && !c.chg.some(function (o) { return o.rcept_no === x.rcept_no; }))
+          c.chg.push({ corp_code: x.corp_code, corp_name: x.corp_name, stock_code: x.stock_code, report_nm: x.report_nm, rcept_no: x.rcept_no, flr_nm: x.flr_nm });
+        if (x.stock_code && kindOf_(x.report_nm) && (ty === 'D' || kindOf_(x.report_nm) === 'mx') && !c.keep.some(function (o) { return o.rcept_no === x.rcept_no; }))
           c.keep.push({ corp_code: x.corp_code, corp_name: x.corp_name, stock_code: x.stock_code, corp_cls: x.corp_cls, report_nm: x.report_nm, rcept_no: x.rcept_no, flr_nm: x.flr_nm, rcept_dt: x.rcept_dt });
       });
       if (s.seen.length >= total || page >= Number(j.total_page || 1)) { s.n = total; break; }
@@ -774,7 +780,8 @@ function listDay_(ymd) {
     }
   });
   st.set(key, c);
-  return c.keep;
+  var out = c.keep.slice(); out.chg = c.chg || [];
+  return out;
 }
 
 function fetchDocs_(rcepts) {
@@ -816,7 +823,81 @@ function kindOf_(reportNm) {
   return null;
 }
 
+/** 최대주주 변경 관련 거래소 공시: 변경 / 양수도(변경을 수반하는 주식양수도 계약) / 담보(담보제공 계약) / 담보해소 */
+function chgList_(chgT, docs, corp, ymd) {
+  // 같은 회사가 같은 종류를 원본·정정으로 두 번 내면 나중 것만
+  var last = {};
+  chgT.forEach(function (x) { var k = x.corp_code + '|' + chgKind_(x.report_nm); if (!last[k] || x.rcept_no > last[k]) last[k] = x.rcept_no; });
+  return chgT.filter(function (x) { return last[x.corp_code + '|' + chgKind_(x.report_nm)] === x.rcept_no; }).map(function (x) {
+    var d = docs.get('d:' + x.rcept_no) || {};
+    var o = { corp: x.corp_name, code: x.stock_code, cc: x.corp_code, rcept: x.rcept_no, nm: x.report_nm.replace(/\s+/g, ' ').trim(), sub: chgKind_(x.report_nm) };
+    if (d.t === 'chg') ['b', 'a', 'why', 'date', 'cdate', 'seller', 'buyer', 'owner', 'now', 'exec', 'dq', 'dp', 'damt', 'loan', 'pamt', 'pq', 'relq', 'purpose', 'borrow', 'rows'].forEach(function (k) { if (d[k] != null) o[k] = d[k]; });
+    else o.wait = 1;
+    var m = corp.get('m:' + x.stock_code + ':' + ymd); if (m && m.cap) o.cap = m.cap;
+    return o;
+  });
+}
+
+function chgKind_(reportNm) {
+  var nm = norm_(reportNm).replace(/\[.*?\]/g, '');
+  if (nm.indexOf('최대주주변경') < 0 || nm.indexOf('소유주식변동') >= 0 || nm.indexOf('기타시장안내') >= 0) return null;
+  if (/양수도/.test(nm)) return '양수도';
+  if (/담보/.test(nm)) return /(해제|취소|해소)/.test(nm) ? '담보해소' : '담보';
+  return '변경';
+}
+var PV_CHG = 1;
+
+/** 최대주주 변경 공시 원문 읽기: 표의 "항목 | 값" 줄에서 필요한 값만 */
+function parseChg_(reportNm, xml) {
+  var T = tables_(xml), out = { t: 'chg', sub: chgKind_(reportNm) || '변경', l: [], v: PV_CHG, b: {}, a: {}, rows: [] };
+  var lab = function (c) { return norm_(c).replace(/^[\-\d.\s()가-하]{0,4}[.)]\s*/, '').replace(/^-/, ''); };
+  var st = null;
+  (T[0] || []).forEach(function (r) {
+    var cells = r.map(function (c) { return String(c).trim(); }).filter(function (c) { return c !== ''; });
+    if (cells.length < 2) return;
+    var key = cells.slice(0, -1).map(lab).join(''), val = cells[cells.length - 1];
+    if (/변경전/.test(key)) st = 'b'; else if (/변경후|변경예정최대주주/.test(key)) st = 'a';
+    if (/공시일현재/.test(key)) st = 'now'; else if (/담보권전부실행시/.test(key)) st = 'exec';
+    // 한 줄에 "항목 | 값"이 여러 쌍인 경우(양도인·양수인)
+    for (var i = 0; i + 1 < cells.length; i++) {
+      var k1 = lab(cells[i]);
+      if (k1 === '양도인' && !out.seller) out.seller = cells[i + 1];
+      if (k1 === '양수인' && !out.buyer) out.buyer = cells[i + 1];
+      if (k1 === '담보제공자' && !out.owner) out.owner = cells[i + 1];
+    }
+    if (/최대주주(등)?$/.test(key) && (st === 'b' || st === 'a')) out[st].w = val;
+    else if (/^변경예정최대주주$/.test(key)) out.a.w = val;
+    else if (/소유주식수|예정소유주식수/.test(key)) { var tg = /예정/.test(key) ? 'a' : st; if (tg) (out[tg] = out[tg] || {}).q = num_(val); }
+    else if (/소유비율|지분율|예정소유비율/.test(key)) { var tg2 = /예정/.test(key) ? 'a' : st; if (tg2) (out[tg2] = out[tg2] || {}).r = parseFloat(String(val).replace(/[^\d.\-]/g, '')); }
+    else if (/^변경사유$|^해소사유$/.test(key)) out.why = val.slice(0, 300);
+    else if (/^(변경일자|변경예정일자|담보계약해소일)$/.test(key)) out.date = val;
+    else if (/^계약일자$|담보권설정계약체결일/.test(key)) out.cdate = val;
+    else if (/양수도주식수/.test(key)) out.dq = num_(val);
+    else if (/1주당가액/.test(key)) out.dp = num_(val);
+    else if (/양수도대금/.test(key)) out.damt = num_(val);
+    else if (/채무\(차입\)금액총액/.test(key)) out.loan = num_(val);
+    else if (/담보설정금액총액/.test(key) && !out.pamt) out.pamt = num_(val);
+    else if (/누적담보제공주식총수/.test(key)) out.pq = num_(val);
+    else if (/해소된담보제공주식수/.test(key)) out.relq = num_(val);
+    else if (/명칭\(성명/.test(key) && !out.owner) out.owner = val;
+    else if (/^지분인수목적$/.test(key) && val !== '-') out.purpose = val.slice(0, 200);
+    else if (/차입금\(원\)$/.test(key) && num_(val)) out.borrow = num_(val);
+  });
+  // 세부변경내역: 성명 | 관계 | 변경전 주식수 | 지분율 | 변경후 주식수 | 지분율
+  T.slice(1).forEach(function (rows) {
+    if (out.rows.length || !rows.some(function (r) { return r.some(function (c) { return /^관계$/.test(norm_(c)); }); })) return;
+    rows.forEach(function (r) {
+      if (r.length < 6 || !/[가-힣A-Za-z]/.test(r[0]) || /성명/.test(r[0])) return;
+      var n = function (x) { return /^\s*-\s*$/.test(x) ? 0 : num_(x); };
+      out.rows.push({ w: r[0].trim().slice(0, 30), rel: r[1].trim().slice(0, 30), bq: n(r[2]), br: parseFloat(r[3]) || 0, aq: n(r[4]), ar: parseFloat(r[5]) || 0 });
+    });
+    out.rows = out.rows.slice(0, 12);
+  });
+  return out;
+}
+
 function parseDoc_(reportNm, xml) {
+  if (chgKind_(reportNm)) return parseChg_(reportNm, xml);
   var k = kindOf_(reportNm) || 'own';
   var out = k === 'plan' ? parsePlan_(tables_(xml), xml) : parseOwn_(tables_(xml), k);
   out.v = docVer_(k);

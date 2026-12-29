@@ -220,7 +220,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
         const dow = new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6))).getUTCDay();
         if (dow === 0 || dow === 6) continue;
         let r = res.get('r:' + d);
-        if (r && !r.pending && r.rv === ctx.INST_V && (r.fxh || '') === ctx.FIXH) continue; // 규칙이나 고른 값이 바뀌었으면 지난 날짜도 다시 만듭니다
+        if (r && !r.pending && r.rv === ctx.INST_V && (r.fxh || '') === ctx.FIXH && Array.isArray(r.chg)) continue; // 규칙이나 고른 값이 바뀌었으면 지난 날짜도 다시 만듭니다
         try {
           do { r = ctx.refresh(d, Math.max(30000, Math.min(270000, until - Date.now()))); G.persist(); console.log(`지난 날짜 ${d}: ${r.items.length}건, 남은 작업 ${JSON.stringify(r.pending)}`); } while (r.pending && Date.now() < until);
         } catch (e) { console.log('지난 날짜 오류', d, e.message); break; }

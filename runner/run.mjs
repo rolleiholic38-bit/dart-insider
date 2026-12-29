@@ -175,6 +175,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     const { ymd, out } = runOnce(ctx, process.env.YMD);
     { const V = out.verify || []; const bad = V.filter(v => v.ok === false); console.log(`[검증] ${ymd} 공시 ${V.length}건 · 일치 ${V.filter(v => v.ok).length} · 다름 ${bad.length} · 대조 줄 없음 ${V.filter(v => v.ok == null).length}`); bad.slice(0, 15).forEach(v => console.log('[검증 다름]', v.corp, v.k, v.flr, v.n, v.why)); }
     console.log(`done ${ymd}: ${out.items.length} items`);
+    { const cg = out.chg || []; console.log(`[최대주주 변경] ${ymd} ${cg.length}건`); cg.slice(0, 12).forEach(c => console.log('[최대주주 변경]', c.corp, c.sub, JSON.stringify({ b: c.b, a: c.a, why: (c.why || '').slice(0, 60), seller: c.seller, buyer: c.buyer, dq: c.dq, damt: c.damt, owner: c.owner, loan: c.loan, wait: c.wait }))); }
     try { fixCases(ctx); } catch (e) { console.log('[고친 사례] 오류', e.message); }
     if (process.env.CHG_DEBUG) { // 최대주주 변경 공시 점검: 그날 거래소 공시에서 찾아 표를 찍음
       try {

@@ -598,7 +598,8 @@ function drawPx(s) {
     // 월별 세로 막대 (매수 아래, 증여 위로 쌓기)
     // 매도는 기준선 아래로 파란 막대. 위·아래가 같은 비율로 보이게 한 눈금을 씁니다.
     const tot = m => m.buy + m.gift + (m.tr || 0);
-    const upMx = Math.max(0, ...ms.map(tot), ...pboxes.map(p => p.amt || 0));
+    // 눈금은 실제 거래 금액으로 정합니다. 계획 막대가 더 크면 맨 위까지만 그리고 금액 글자로 보여 줍니다(작은 거래 막대가 안 보이지 않게).
+    const realMx = Math.max(0, ...ms.map(tot)), upMx = realMx > 0 ? realMx : Math.max(0, ...pboxes.map(p => p.amt || 0));
     const dnMx = Math.max(0, ...ms.map(m => m.sell || 0));
     const span = bB - bT;
     if (dnMx > 0) bB = bT + Math.round(span * Math.min(0.8, Math.max(0.3, upMx / (upMx + dnMx || 1))));
@@ -613,7 +614,7 @@ function drawPx(s) {
       const x0 = X(a), x1 = X(nx), w = Math.max(2, (x1 - x0) * 0.62), cx = (x0 + x1) / 2;
       let top = bB;
       [['buy', '매수', 'var(--acc)'], ['gift', '증여', 'var(--gift)'], ['tr', '자사주', 'var(--tr)']].forEach(([k, lb, col]) => {
-        const h = (m[k] || 0) / mx * BH;
+        const h = m[k] > 0 ? Math.max(2, m[k] / mx * BH) : 0; // 아주 작은 달도 보이게 2픽셀 이상
         if (h > 0) { top -= h; g += `<rect x="${(cx - w / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" style="fill:${col}"><title>${m.m.slice(0, 4)}.${m.m.slice(4)} ${lb} ${won(m[k])}</title></rect>`; }
       });
       if (m.sell > 0) { const h = Math.max(1, m.sell / mx * BH); g += `<rect x="${(cx - w / 2).toFixed(1)}" y="${bB.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" style="fill:#2f6fde"><title>${m.m.slice(0, 4)}.${m.m.slice(4)} 매도 ${won(m.sell)}</title></rect>`; }
@@ -626,9 +627,9 @@ function drawPx(s) {
     });
     pboxes.forEach(p => {
       const x0 = X(t(p.a)), x1 = Math.max(X(t(p.b) + 86400000), x0 + 6);
-      const h = Math.max(6, p.amt / mx * BH), col = p.c === 'G' ? 'var(--gift)' : 'var(--acc)';
-      g += `<rect x="${x0.toFixed(1)}" y="${(bB - h).toFixed(1)}" width="${(x1 - x0).toFixed(1)}" height="${h.toFixed(1)}" rx="2" style="fill:none;stroke:${col};stroke-width:1.6"><title>${esc(p.typ || (p.c === 'G' ? '증여' : '매수') + ' 계획')} ${p.q ? sh(p.q) : ''} ${won(p.amt)} (아직 거래 전)</title></rect>`;
-      { const lx = (x0 + x1) / 2, ltx = '계획' + (p.amt ? ' ' + won(p.amt) : ''), lw = ltx.length * 6.5; // 오른쪽 끝에서 잘리지 않게
+      const over = p.amt > upMx * 1.05, h = over ? (bB - bT) : Math.max(6, p.amt / mx * BH), col = p.c === 'G' ? 'var(--gift)' : 'var(--acc)';
+      g += `<rect x="${x0.toFixed(1)}" y="${(bB - h).toFixed(1)}" width="${(x1 - x0).toFixed(1)}" height="${h.toFixed(1)}" rx="2" style="fill:none;stroke:${col};stroke-width:1.6${over ? ';stroke-dasharray:4 3' : ''}"><title>${esc(p.typ || (p.c === 'G' ? '증여' : '매수') + ' 계획')} ${p.q ? sh(p.q) : ''} ${won(p.amt)} (아직 거래 전)</title></rect>`;
+      { const lx = (x0 + x1) / 2, ltx = '계획' + (p.amt ? ' ' + won(p.amt) : '') + (over ? ' ↑' : ''), lw = ltx.length * 6.5; // 오른쪽 끝에서 잘리지 않게
         const anc = lx + lw / 2 > W - 2 ? 'end' : lx - lw / 2 < L ? 'start' : 'middle', ax = anc === 'end' ? Math.min(x1, W - 2) : anc === 'start' ? Math.max(x0, L) : lx;
         g += `<text x="${ax.toFixed(1)}" y="${(bB - h - 4).toFixed(1)}" text-anchor="${anc}" style="fill:${col};font-size:10px">${ltx}</text>`; }
     });

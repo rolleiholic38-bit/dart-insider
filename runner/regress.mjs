@@ -364,5 +364,15 @@ if (process.argv[2] && existsSync(process.argv[2])) {
   const sus = C.dupSuspects_([{ c: 'B', d: '20261228', w: '(주)갑', q: 1000, p: 500, n: 'a' }, { c: 'B', d: '20261230', w: '갑', q: 1000, p: null, n: 'b' }, { c: 'B', d: '20261230', w: '을', q: 700, p: 500, n: 'c' }, { c: 'B', d: '20261230', w: '병', q: 700, p: 500, n: 'd' }]);
   ok('중복 점검: 날짜 다른 같은 사람 짝만', sus.length === 1 && sus[0][0].n === 'a', sus);
 }
+// 성창기업지주: 대량보유 "(주)선앨엘" ↔ 최대주주변동 "(주)선앤엘"(공시 오타 한 글자) 같은 매도 → 한 번
+{
+  const D = docsOf({ a: { t: 'big', l: [L('S', '장내매도(-)', '20251125', '(주)선앨엘', -8000, 5000)] }, b: { t: 'mx', l: [L('S', '장내매도(-)', '20251126', '(주)선앤엘', -8000, null)] }, c: { t: 'own', l: [L('B', '장내매수(+)', '20251126', '김갑수', 300, 5000)] }, d: { t: 'own', l: [L('B', '장내매수(+)', '20251124', '이을수', 300, 5100)] } });
+  const ev = C.events_([{ n: 'a', d: '20251128', f: '선앨엘', k: 'big' }, { n: 'b', d: '20251126', f: '성창기업지주', k: 'mx' }, { n: 'c', d: '20251126', f: '김갑수', k: 'own' }, { n: 'd', d: '20251124', f: '이을수', k: 'own' }], D, 5000, true, true);
+  ok('성창기업지주: 이름 오타 한 글자는 같은 사람, 다른 사람 300주씩은 따로', ev.list.filter(x => x.c === 'S').length === 1 && ev.list.filter(x => x.c === 'B').length === 2, ev.list.map(x => [x.c, x.w, x.q]));
+  ok('중복 점검: 다른 사람 소량 같은 수량은 의심 안 함', C.dupSuspects_(ev.list).length === 0, C.dupSuspects_(ev.list).length);
+}
+{
+  ok('이름 한 글자 차이: 사람 이름은 다른 사람(이학영/이학주)', C.nameNear_('이학영', '이학주') === false && C.nameNear_('(주)선앤엘', '(주)선앨엘') === true && C.nameNear_('서룡전자(주)', '서룡전자') === true);
+}
 console.log(`회귀 테스트 ${pass}개 통과, ${fail}개 실패`);
 if (fail) process.exit(1);

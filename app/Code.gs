@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-30 v55';
+var APP_VERSION = '12-30 v56';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -613,13 +613,13 @@ function events_(rows, docs, price, withSell, instRatio) {
   // 단가가 적힌 쪽, 그다음 이른 날짜를 남깁니다.
   [buys, sells].forEach(function (pool) {
     var by = {};
-    Object.keys(pool).forEach(function (k) { var e = pool[k].e, g = personKey_(e.w) + '|' + e.q; (by[g] = by[g] || []).push(k); });
+    Object.keys(pool).forEach(function (k) { var e = pool[k].e, g = String(e.q); (by[g] = by[g] || []).push(k); }); // 이름은 아래 nameNear_로(오타 한 글자: 선앤엘/선앨엘)
     Object.keys(by).forEach(function (g) {
       var ks = by[g]; if (ks.length < 2) return;
       ks.sort(function (a, b) { var x = pool[a].e, y = pool[b].e; return (y.p ? 1 : 0) - (x.p ? 1 : 0) || (x.d < y.d ? -1 : 1); });
       var kept = [];
       ks.forEach(function (k) {
-        var e = pool[k].e, dup = kept.some(function (j) { var f = pool[j].e; return f.n !== e.n && (f.src !== e.src || !(f.p && e.p && Math.abs(f.p - e.p) > f.p * 0.01)) && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= (f.src === '최대주주변경' || e.src === '최대주주변경' ? 30 : 7) && pool[j].c >= pool[k].c; });
+        var e = pool[k].e, dup = kept.some(function (j) { var f = pool[j].e; return f.n !== e.n && nameNear_(f.w, e.w) && (f.src !== e.src || !(f.p && e.p && Math.abs(f.p - e.p) > f.p * 0.01)) && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= (f.src === '최대주주변경' || e.src === '최대주주변경' ? 30 : 7) && pool[j].c >= pool[k].c; });
         if (dup) { // 지우는 쪽 공시도 남기는 거래의 출처로 둡니다(그 공시의 취득자금·차입금을 이 거래에 맞출 수 있게: 우림피티에스 한민주)
           var j0 = kept.filter(function (j) { var f = pool[j].e; return f.n !== e.n && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7; })[0];
           if (j0 && withSell) { var ns0 = pool[j0].ns || (pool[j0].ns = [pool[j0].e.n]); (pool[k].ns || [e.n]).forEach(function (x) { if (ns0.indexOf(x) < 0) ns0.push(x); }); }
@@ -750,7 +750,7 @@ function dupSuspects_(list) {
     var a = rows[i], b = rows[j];
     if (a.c !== b.c || a.n === b.n || Math.abs(a.q) !== Math.abs(b.q) || Math.abs(dayNum_(a.d) - dayNum_(b.d)) > 7) continue;
     if (a.c !== 'G' && a.p && b.p && Math.abs(a.p - b.p) > a.p * 0.01) continue; // 단가가 다르면 다른 거래
-    if (a.c !== 'G' && a.d === b.d && personKey_(a.w) !== personKey_(b.w)) continue; // 같은 날 다른 사람이 똑같이 산 군집매수
+    if (a.c !== 'G' && !nameNear_(a.w, b.w) && !(Math.abs(a.q) >= 10000 && a.p && b.p)) continue; // 다른 사람이 같은 수량을 산 것은 보통 별개(큰 덩어리·같은 단가만 의심)
     out.push([a, b]);
   }
   return out;
@@ -766,6 +766,16 @@ function closeOn_(px, ymd) {
 /** 단가가 없는 거래의 추정가: 공시일 종가 → 없으면 주어진 값 */
 function priceFn_(px, fallback) { var f = function (d) { return closeOn_(px, d) || fallback; }; f.strict = function (d) { return closeOn_(px, d); }; return f; } // strict: 그날까지의 실제 종가만(상장 전이면 없음)
 
+// 같은 사람으로 볼 이름: (주)·주식회사·띄어쓰기 무시하고 같거나, 세 글자 이상에서 한 글자만 다름(공시 오타: 성창기업지주 (주)선앤엘/(주)선앨엘)
+function nameNear_(a, b) {
+  var x = personKey_(a), y = personKey_(b);
+  if (x === y) return true;
+  // 사람 이름(세 글자: 이학영/이학주)은 한 글자 차이도 다른 사람일 수 있어, 회사·조합 이름이거나 다섯 글자 이상일 때만 오타로 봅니다.
+  var corp = /주식회사|\(주\)|㈜|조합|펀드|유한/;
+  if (!x || !y || /이름확인필요/.test(x + y) || x.length !== y.length || x.length < 3 || (x.length < 5 && !(corp.test(a) && corp.test(b)))) return false;
+  var d = 0; for (var i = 0; i < x.length; i++) if (x[i] !== y[i] && ++d > 1) return false;
+  return true;
+}
 function personKey_(s) {
   return String(s || '').replace(/\s+/g, '').replace(/주식회사|\(주\)|㈜/g, '').toLowerCase();
 }
@@ -1318,7 +1328,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 24; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 25; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

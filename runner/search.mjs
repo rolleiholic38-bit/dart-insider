@@ -500,13 +500,14 @@ export function buildOut(ctx, x, today) {
 // 매일 점검용(app/Code.gs dupSuspects_와 같은 규칙): 묶지 못하고 남은 '같은 거래 두 번' 의심 짝
 const dayN = d => Date.UTC(+String(d).slice(0, 4), +String(d).slice(4, 6) - 1, +String(d).slice(6, 8)) / 864e5;
 const pkey = w => String(w || '').replace(/\s+/g, '').replace(/주식회사|\(주\)|㈜/g, '').toLowerCase();
+const near = (a, b) => { const x = pkey(a), y = pkey(b); if (x === y) return true; const corp = /주식회사|\(주\)|㈜|조합|펀드|유한/; if (!x || !y || x.length !== y.length || x.length < 3 || (x.length < 5 && !(corp.test(a) && corp.test(b)))) return false; let d = 0; for (let i = 0; i < x.length; i++) if (x[i] !== y[i] && ++d > 1) return false; return true; };
 function dupPairs(list) {
   const rows = list.filter(e => (e.c === 'B' || e.c === 'S' || e.c === 'G') && e.q), out = [];
   for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {
     const a = rows[i], b = rows[j];
     if (a.c !== b.c || a.n === b.n || Math.abs(a.q) !== Math.abs(b.q) || Math.abs(dayN(a.d) - dayN(b.d)) > 7) continue;
     if (a.c !== 'G' && a.p && b.p && Math.abs(a.p - b.p) > a.p * 0.01) continue;
-    if (a.c !== 'G' && a.d === b.d && pkey(a.w) !== pkey(b.w)) continue;
+    if (a.c !== 'G' && !near(a.w, b.w) && !(Math.abs(a.q) >= 10000 && a.p && b.p)) continue;
     out.push([a, b]);
   }
   return out;

@@ -131,7 +131,8 @@ async function main() {
   const shown = new Set(), res = ctx.store_('result'), from = ctx.ymdShift_(ctx.ymd_(new Date()), -366);
   for (const k of G.sheetKeys('result')) { if (!/^r:\d{8}$/.test(k) || k.slice(2) < from) continue; ((res.get(k) || {}).items || []).forEach(i => { if (i.code) shown.add(i.code); }); }
   const ALL = process.env.BIZ_ALL === '1'; // 전 종목(종목검색에 있는 모든 종목)
-  const list = (meta.list || []).filter(x => only.length ? only.includes(x[0]) : ALL ? true : shown.has(x[0]));
+  const SH = String(process.env.BIZ_SHARD || '').match(/^(\d+)\/(\d+)$/); // 여러 작업으로 나눠 받기(예: 2/6)
+  const list = (meta.list || []).filter(x => only.length ? only.includes(x[0]) : ALL ? true : shown.has(x[0])).filter((x, i) => !SH || i % Number(SH[2]) === Number(SH[1]));
   console.log(`[사업의 내용] 대상 종목 ${list.length}개 (앱 카드에 나온 종목 ${shown.size}개${ALL ? ' · 전 종목' : ''})`);
   const lastYear = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy')) - 1;
   let dart = 0;
@@ -157,7 +158,7 @@ async function main() {
     todo = [];
   };
   for (const x of list) {
-    if (reqs.length + todo.length >= LIMIT || dart + 3 > DART_BUDGET || Date.now() - T0 > 45 * 60000) break;
+    if (reqs.length + todo.length >= LIMIT || dart + 3 > DART_BUDGET || Date.now() - T0 > Number(process.env.BIZ_MIN || 45) * 60000) break;
     const [sc, cc, name] = x, f = path.join(OUT, sc + '.json');
     const old = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null;
     const force = only.length > 0; // 종목을 콕 집어 돌리면 이미 뽑아 둔 것도 다시 뽑음
@@ -172,7 +173,7 @@ async function main() {
       reps = (j.list || []).filter(r => /^사업보고서\s*\(\d{4}\.\d{2}\)/.test(r.report_nm.replace(/\[.*?\]/g, '').trim()))
         .map(r => ({ n: r.rcept_no, y: Number((r.report_nm.match(/\((\d{4})\.\d{2}\)/) || [])[1]) }))
         .sort((a, b) => b.y - a.y || (a.n < b.n ? 1 : -1))
-        .filter((r, i, a) => a.findIndex(o => o.y === r.y) === i).slice(0, 2); // 정정본이 있으면 연도마다 최신 하나
+        .filter((r, i, a) => a.findIndex(o => o.y === r.y) === i).slice(0, ALL && !only.length ? 1 : 2); // 정정본이 있으면 연도마다 최신 하나(전 종목일 때는 올해 것만 받아 빠르게)
     } catch (e) { console.log('[사업의 내용] 목록 오류', sc, e.message); continue; }
     if (!reps.length) { writeFileSync(f, JSON.stringify({ none: 1, at: new Date().toISOString() })); continue; }
     if (!force && old && old.y >= reps[0].y) continue;

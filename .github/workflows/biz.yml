@@ -29,6 +29,10 @@ jobs:
   biz:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,12 +45,16 @@ jobs:
           key: store-biz-${{ github.run_id }}
           restore-keys: store-
       - name: 사업보고서 원문 뽑기
+        if: github.event.inputs.all == '1' || matrix.shard == 0
         run: node runner/biz.mjs
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           BIZ_CODES: ${{ github.event.inputs.codes }}
           BIZ_LIMIT: ${{ github.event.inputs.limit }}
           BIZ_ALL: ${{ github.event.inputs.all }}
+          BIZ_SHARD: ${{ github.event.inputs.all == '1' && format('{0}/6', matrix.shard) || (matrix.shard == 0 && '0/1' || 'skip') }}
+          BIZ_MIN: '50'
+          BIZ_DART: '1500'
       - name: 뽑은 원문 저장(저장소에 올림)
         if: always()
         run: |
@@ -55,4 +63,4 @@ jobs:
           git add bizdata bizsrc || true
           if git diff --cached --quiet; then echo "바뀐 요약 없음"; exit 0; fi
           git commit -m "사업의 내용 원문 모음 갱신"
-          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; done
+          for i in 1 2 3 4 5 6 7 8; do git pull --rebase origin main && git push origin HEAD:main && break; sleep $((RANDOM % 20 + 5)); done

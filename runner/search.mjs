@@ -437,24 +437,26 @@ export function buildOut(ctx, x, today) {
     }
   });
   // "차입금의 경우" 대출 목록은 뒤 보고서에도 그대로 되풀이됩니다. 사람마다 대출(차입자·금액·기간·차입처)을 한 번씩만 셉니다(우림피티에스 한민주: 13·4·5·5억 = 27억).
-  const seenLoan = {};
+  const seenLoan = {}, G2 = [], byWho = {};
   Object.keys(grp).sort().forEach(uk => {
     const { f, es } = grp[uk], who = uk.split('|')[1];
-    let amt;
-    if (f.list && f.list.length) {
-      const fresh = f.list.filter(l => { const k = who + '|' + l.amt + '|' + String(l.per || '').replace(/\D/g, '').slice(0, 8) + '|' + String(l.lender || '').replace(/\s+/g, ''); if (seenLoan[k]) return false; seenLoan[k] = 1; return true; });
-      const fs = fresh.reduce((x, l) => x + l.amt, 0), all = f.list.reduce((x, l) => x + l.amt, 0);
-      amt = fresh.length === f.list.length ? Math.max(fs, f.tbl || 0) : fs; // 처음 나온 대출들이면 표의 차입금과 큰 쪽, 이미 센 대출이 섞였으면 새 대출만
-      if (!amt) return;
-      void all;
-    } else amt = f.loan;
+    const tl = f.list ? (f.tbl || 0) : f.loan; // 이 보고서 개요 표의 그 사람 차입금(이번 거래에 쓴 몫)
+    let fs = 0;
+    (f.list || []).forEach(l => { const k = who + '|' + l.amt + '|' + String(l.per || '').replace(/\D/g, '').slice(0, 8) + '|' + String(l.lender || '').replace(/\s+/g, ''); if (!seenLoan[k]) { seenLoan[k] = 1; fs += l.amt; } });
+    const g = { f, es, who, tl, fs, n: uk.split('|')[0] }; G2.push(g);
+    const w = byWho[who] = byWho[who] || { tl: 0, fs: 0, gs: [] }; w.tl += tl; w.fs += fs; w.gs.push(g);
+  });
+  // 사람마다 한도 = max(보고서마다 개요 표 차입금의 합, 대출 목록을 한 번씩 더한 합). 모자란 만큼은 새 대출이 처음 나온 보고서에 얹습니다.
+  Object.values(byWho).forEach(w => { const extra = Math.max(0, w.fs - w.tl); w.gs.forEach(g => { g.amt = g.tl + (extra && w.fs ? Math.round(extra * g.fs / w.fs) : 0); }); });
+  G2.forEach(({ f, es, amt, n: gn }) => {
+    if (!amt) return;
     const tot = es.reduce((x, e) => x + (e.amt || 0), 0);
     let left = amt;
     es.forEach((e, i) => {
       const part = i === es.length - 1 ? left : Math.round(tot > 0 ? amt * (e.amt || 0) / tot : amt / es.length);
       left -= part;
       if (part <= 0) return;
-      e.loan = part; e.loanT = amt; e.loanN = uk.split('|')[0]; e.fund = f.total || null; e.lenders = (f.lenders || []).slice(0, 3); loan += part;
+      e.loan = part; e.loanT = amt; e.loanN = gn; e.fund = f.total || null; e.lenders = (f.lenders || []).slice(0, 3); loan += part;
     });
   });
   ev.list.forEach(e => { delete e.ns; });

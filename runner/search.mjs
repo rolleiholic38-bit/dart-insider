@@ -437,12 +437,12 @@ export function buildOut(ctx, x, today) {
     }
   });
   // "차입금의 경우" 대출 목록은 뒤 보고서에도 그대로 되풀이됩니다. 사람마다 대출(차입자·금액·기간·차입처)을 한 번씩만 셉니다(우림피티에스 한민주: 13·4·5·5억 = 27억).
-  const seenLoan = {}, G2 = [], byWho = {};
+  const seenLoan = {}, G2 = [], byWho = {}, lim = {}; // lim: 사람마다 차입 한도("차입금의 경우" 대출을 한 번씩 더한 합)
   Object.keys(grp).sort().forEach(uk => {
     const { f, es } = grp[uk], who = uk.split('|')[1];
     const tl = f.list ? (f.tbl || 0) : f.loan; // 이 보고서 개요 표의 그 사람 차입금(이번 거래에 쓴 몫)
     let fs = 0;
-    (f.list || []).forEach(l => { const k = who + '|' + l.amt + '|' + String(l.per || '').replace(/\D/g, '').slice(0, 8) + '|' + String(l.lender || '').replace(/\s+/g, ''); if (!seenLoan[k]) { seenLoan[k] = 1; fs += l.amt; } });
+    (f.list || []).forEach(l => { const k = who + '|' + l.amt + '|' + String(l.per || '').replace(/\D/g, '').slice(0, 8) + '|' + String(l.lender || '').replace(/\s+/g, ''); if (!seenLoan[k]) { seenLoan[k] = 1; fs += l.amt; const L = lim[who] = lim[who] || { w: es[0].w, amt: 0, n: 0, lenders: [], per: '' }; L.amt += l.amt; L.n++; if (l.lender && !L.lenders.includes(l.lender)) L.lenders.push(l.lender); if (l.per) L.per = l.per; } });
     const g = { f, es, who, tl, fs, n: uk.split('|')[0] }; G2.push(g);
     const wk = who + '|' + uk.slice(0, 4); // 사람·해(보고서 연도)마다 한도를 따로 봅니다(작년 대출과 섞이지 않게)
     const w = byWho[wk] = byWho[wk] || { tl: 0, fs: 0, gs: [] }; w.tl += tl; w.fs += fs; w.gs.push(g);
@@ -489,7 +489,7 @@ export function buildOut(ctx, x, today) {
     corp: name, code: sc, cc, mkt, since, ymd: today, months: ml, prices: px,
     events: ev.list.concat(trs).sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0)), plans,
     tr: trs.reduce((a, e) => a + (e.amt || 0), 0), trN: trs.length,
-    buy: ev.buy, sell: ev.sell, gift: ev.gift, loan, done: ev.done, all: ev.all,
+    buy: ev.buy, sell: ev.sell, gift: ev.gift, loan, loanLim: Object.values(lim).filter(L => L.amt > 0).sort((a, b) => b.amt - a.amt).slice(0, 4), done: ev.done, all: ev.all,
     ready: !!(co && co.full), at: G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm')
   };
 }

@@ -1010,7 +1010,7 @@ function verifyDoc_(k, xml, parsed) {
       })[0];
       // 임원 선임·퇴임 줄(신규선임(유상취득)(+), 임원퇴임(-) 등)은 신분이 바뀌어 보고 대상에 들고 난 것이지 거래가 아닙니다.
       // 그 줄만 건너뛰고, 아래에 따로 적힌 장내매수 등은 그대로 셉니다.
-      if (reason && /(선임|퇴임|취임|사임|해임)/.test(String(reason).replace(/\s+/g, ''))) { lastR = null; return; }
+      if (reason && /(선임|퇴임|취임|사임|해임|신규상장)/.test(String(reason).replace(/\s+/g, ''))) { lastR = null; return; }
       if (reason && /^(취득\/?처분|취득|처분)$/.test(String(reason).replace(/\s+/g, ''))) reason = null; // 머리칸 낱말
       if (reason) lastR = reason; else reason = lastR;
       if (!reason) return;
@@ -1138,6 +1138,8 @@ function parseOwn_(tables, kind) {
       else if (!who && cells.length < maxLen && lastWho) who = lastWho;
       if (!who && tableWho) who = tableWho;
       if (kindTxt && NONSTOCK_RE.test(kindTxt)) return;
+      // 신규상장(+)·신규선임·임원퇴임 줄은 보고 대상에 들고 난 것이지 거래가 아니라 그 줄 전체를 건너뜁니다.
+      if (/(신규상장|선임|퇴임|취임|사임|해임)/.test(reason)) return;
       var tri = triple_(nums, sign, order);
       if (!tri) return;
       n++;

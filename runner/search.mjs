@@ -453,7 +453,7 @@ export function buildOut(ctx, x, today) {
       const part = i === es.length - 1 ? left : Math.round(tot > 0 ? amt * (e.amt || 0) / tot : amt / es.length);
       left -= part;
       if (part <= 0) return;
-      e.loan = part; e.loanT = amt; e.fund = f.total || null; e.lenders = (f.lenders || []).slice(0, 3); loan += part;
+      e.loan = part; e.loanT = amt; e.loanN = uk.split('|')[0]; e.fund = f.total || null; e.lenders = (f.lenders || []).slice(0, 3); loan += part;
     });
   });
   ev.list.forEach(e => { delete e.ns; });
@@ -549,8 +549,8 @@ export function exportSearch(site) {
         (o.events || []).forEach(e => {
           if (e.pbad) { pbad++; if (pbad <= 8) console.log('[단가 점검] 종가와 10배 넘게 다름', (stocks[sc] || [])[0], e.d, e.w, '원문 단가', e.pbad, e.n); }
           if (!e.loan) return; tagged++;
-          const d = co2.docs[e.n]; const per = d && d.f && d.f.per;
-          if (per && !ctx0ok(d.f, e.w)) { bad++; if (bad <= 5) console.log('[차입금 점검] 사람 불일치', sc, e.d, e.w, e.n); }
+          const d = co2.docs[e.loanN || e.n]; const per = d && d.f && d.f.per;
+          if (per && !ctx0ok(d.f, e.w)) { bad++; if (bad <= 5) console.log('[차입금 점검] 사람 불일치', sc, e.d, e.w, e.loanN || e.n, JSON.stringify((d && d.f && d.f.per || []).map(p => [p.w, p.loan])).slice(0, 160), JSON.stringify((d && d.f && d.f.loans || []).map(l => [l.b, l.amt])).slice(0, 160)); }
           if (!d || !d.f || d.f.lv !== 2) old++;
           if (/^(엠게임|카카오게임즈|에이엘티|슈프리마에이치큐|윈스테크넷|우림피티에스)$/.test((stocks[sc] || [])[0] || '')) console.log('[차입금 예시]', (stocks[sc] || [])[0], e.d, e.w, Math.round(e.amt || 0), '차입', e.loan, '/', e.loanT || e.loan, e.n);
         });

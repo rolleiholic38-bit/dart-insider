@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-30 v49';
+var APP_VERSION = '12-30 v50';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -611,7 +611,11 @@ function events_(rows, docs, price, withSell, instRatio) {
       var kept = [];
       ks.forEach(function (k) {
         var e = pool[k].e, dup = kept.some(function (j) { var f = pool[j].e; return f.n !== e.n && f.src !== e.src && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7 && pool[j].c >= pool[k].c; });
-        if (dup) delete pool[k]; else kept.push(k);
+        if (dup) { // 지우는 쪽 공시도 남기는 거래의 출처로 둡니다(그 공시의 취득자금·차입금을 이 거래에 맞출 수 있게: 우림피티에스 한민주)
+          var j0 = kept.filter(function (j) { var f = pool[j].e; return f.n !== e.n && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7; })[0];
+          if (j0 && withSell) { var ns0 = pool[j0].ns || (pool[j0].ns = [pool[j0].e.n]); (pool[k].ns || [e.n]).forEach(function (x) { if (ns0.indexOf(x) < 0) ns0.push(x); }); }
+          delete pool[k];
+        } else kept.push(k);
       });
     });
   });
@@ -1224,7 +1228,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 11; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 12; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

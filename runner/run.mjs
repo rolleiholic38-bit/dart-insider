@@ -28,8 +28,9 @@ export function loadApp() {
   try {
     const raw = readFileSync(path.join(ROOT, 'fix', 'fix.json'), 'utf8'), j = JSON.parse(raw);
     ctx.FIX = j.fix || {};
-    ctx.FIXH = createHash('sha1').update(JSON.stringify(ctx.FIX)).digest('hex').slice(0, 12);
-  } catch (e) { ctx.FIX = {}; ctx.FIXH = ''; }
+    ctx.DUP = j.dup || {}; // 중복 확인 화면에서 고른 '같은 거래/다른 거래'
+    ctx.FIXH = createHash('sha1').update(JSON.stringify(ctx.FIX) + (Object.keys(ctx.DUP).length ? JSON.stringify(ctx.DUP) : '')).digest('hex').slice(0, 12);
+  } catch (e) { ctx.FIX = {}; ctx.DUP = {}; ctx.FIXH = ''; }
   return ctx;
 }
 

@@ -558,7 +558,8 @@ async function load(refresh) {
   if (!info || !info.hasKey) { $('stat').textContent = 'OpenDART 인증키를 먼저 넣어 주세요.'; openDlg(); return; }
   try {
     data = await call('getData', ymd); render();
-    if (/^#verify(-\d{8})?$/.test(location.hash) && !window.__verOpened) { window.__verOpened = 1; openVerify(); } // 주소 끝에 #verify를 붙이면 검증 화면으로 바로
+    if (/^#verify(-\d{8})?$/.test(location.hash) && !window.__verOpened) { window.__verOpened = 1; openVerify(); }
+    if (location.hash === '#dup' && !window.__dupOpened) { window.__dupOpened = 1; openDup(); } // 주소 끝에 #dup 을 붙이면 중복 확인 화면으로 바로 // 주소 끝에 #verify를 붙이면 검증 화면으로 바로
     const age = data.updated ? Date.now() - new Date(data.updated.replace(' ', 'T') + ':00+09:00').getTime() : Infinity;
     const stale = ymd === (info.today || localYmd()) && age > 15 * 60000 && !info.auto;
     if (refresh || data.empty || data.pending || stale) await pump(ymd);
@@ -1068,8 +1069,8 @@ function fixBox(v, i) {
   </div>`;
 }
 function fixBar() {
-  const n = Object.keys(fixPend()).length, rp = repoOf();
-  return `<div class="vbar"><button id="fxlog" style="float:right">고른 기록</button>${ghTok() ? `관리자 열쇠 있음 · 보낼 것 <b id="fxn">${n}</b>건 <button id="fxsend"${n ? '' : ' disabled'}>지금 보내기</button> <button id="fxkdel" class="sub">열쇠 지우기</button>` : `<span class="sub">값 고르기와 업데이트는 관리자 기기에서만 할 수 있어요.</span> <button id="fxkset" class="sub"${rp ? '' : ' disabled'}>관리자 열쇠 넣기</button>`}</div>`;
+  const n = Object.keys(fixPend()).length + Object.keys(dupPend()).length, rp = repoOf();
+  return `<div class="vbar"><button id="fxlog" style="float:right">고른 기록</button><button id="dupopen" style="float:right;margin-right:4px">중복 확인</button>${ghTok() ? `관리자 열쇠 있음 · 보낼 것 <b id="fxn">${n}</b>건 <button id="fxsend"${n ? '' : ' disabled'}>지금 보내기</button> <button id="fxkdel" class="sub">열쇠 지우기</button>` : `<span class="sub">값 고르기와 업데이트는 관리자 기기에서만 할 수 있어요.</span> <button id="fxkset" class="sub"${rp ? '' : ' disabled'}>관리자 열쇠 넣기</button>`}</div>`;
 }
 async function ghApi(pathq, opt) {
   const r = await fetch('https://api.github.com/repos/' + repoOf() + pathq, Object.assign({}, opt, { headers: { Authorization: 'Bearer ' + ghTok(), Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } }));
@@ -1117,12 +1118,73 @@ async function openFixLog() {
       <div class="vfin" hidden>${FIXK.filter(k => e[k] != null || (e.app && e.app[k]) || (e.src && e.src[k])).map(k => `<label>${FIXN[k]}<input inputmode="numeric" data-k="${k}" value="${e[k] != null ? Number(e[k]).toLocaleString('ko-KR') : ''}"></label>`).join('')}<button data-lg="save">저장</button></div>
     </div>`; }).join('') || '<div class="msg">아직 고른 값이 없어요.</div>'}`;
 }
+/* 중복 확인: 규칙으로 못 묶은 '같은 거래로 의심되는 짝'(이름이 다른 것 등)을 나란히 보여 주고 같은 거래/다른 거래를 고릅니다.
+   고른 값은 저장소 fix/fix.json 의 dup 에 저장되고, 다음 업데이트부터 1년·3년 합계와 차트에 반영돼요. */
+const dupPend = () => { try { return JSON.parse(localStorage.getItem('dupPend') || '{}'); } catch (e) { return {}; } };
+const setDupPend = o => { try { localStorage.setItem('dupPend', JSON.stringify(o)); } catch (e) {} };
+let dupData = null, dupSaved = {}, dupShowAll = false, dupTimer = null;
+const DKN = { B: '매수', S: '매도', G: '증여' };
+async function openDup() {
+  dlgTok++;
+  $('schT').textContent = '중복 확인';
+  if ($('sch').showModal) { if (!$('sch').open) $('sch').showModal(); } else $('sch').setAttribute('open', '');
+  $('schB').innerHTML = '<div class="msg">불러오는 중…</div>';
+  dupData = await getJson('data/s/dups.json');
+  dupSaved = {};
+  try { const j = ghTok() && repoOf() ? JSON.parse(b64d((await ghApi('/contents/fix/fix.json?ref=main')).content)) : await getJson('data/fix.json'); dupSaved = (j && j.dup) || {}; } catch (e) {}
+  drawDup();
+}
+function drawDup() {
+  const L = (dupData && dupData.list) || [], p = dupPend();
+  const left = L.filter(x => !dupSaved[x.k] && !p[x.k]);
+  const shown = dupShowAll ? L : left;
+  const d8 = d => d ? d.slice(2, 4) + '.' + d.slice(4, 6) + '.' + d.slice(6, 8) : '';
+  const side = (e, t) => `<div><h4>${t}</h4><b>${esc(e.w || '(이름 없음)')}</b><br>${d8(e.d)} · ${sh(e.q)}${e.p ? ' @' + Number(e.p).toLocaleString('ko-KR') : ' <span class="est">단가 없음</span>'}<br><span class="sub">${esc(e.src)}</span> <a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(e.n)}" target="_blank" rel="noopener">원문</a></div>`;
+  const st = x => {
+    const q = p[x.k] && p[x.k].v !== 'del' ? p[x.k] : !p[x.k] ? dupSaved[x.k] : null;
+    if (p[x.k] && p[x.k].v === 'del') return '<span class="est">고른 값 지우기 (보내기 전)</span>';
+    return q ? `<b>${q.v === 'same' ? '같은 거래' : '다른 거래'}</b>로 고름${p[x.k] ? ' <span class="est">(보내기 전)</span>' : ' <span class="sub">(저장됨 · 계산에 반영)</span>'}` : '';
+  };
+  const np = Object.keys(p).length;
+  $('schB').innerHTML = `${fixBar()}<div class="kv"><button id="fxback">검증으로 돌아가기</button> 남은 것 <b>${left.length}건</b> / 전체 ${L.length}건${np ? ` · 보낼 것 ${np}건` : ''} <label class="sub" style="margin-left:6px"><input type="checkbox" id="dupall"${dupShowAll ? ' checked' : ''}> 고른 것도 보기</label></div>
+    <div class="msg">이름이 달라서 앱이 묶지 못한, 같은 거래로 의심되는 짝이에요(수량이 같고 날짜가 7일 안). "추천"은 같은 날 낸 두 공시가 1만주 넘게 같은 수량·같은 단가인 것이라 같은 거래일 가능성이 높아요. 같은 거래로 고르면 한 번만 세고, 다른 거래로 고르면 다시 묻지 않아요.</div>
+    ${shown.length ? shown.map(x => `<div class="vcard dupc" data-k="${esc(x.k)}" style="width:auto;margin:6px 0">
+      <div><b>${esc(x.corp)}</b> <span class="sub">${DKN[x.c] || x.c} · ${sh(x.a.q)}</span>${x.rec ? ' <b style="color:#0F6E56">추천: 같은 거래</b>' : ''}</div>
+      <div class="vgrid">${side(x.a, '공시 1')}${side(x.b, '공시 2')}</div>
+      <div class="dupst" style="margin-top:4px">${st(x)}</div>
+      ${ghTok() ? `<div class="vfb"><button data-dp="same">같은 거래</button><button data-dp="diff">다른 거래</button>${p[x.k] || dupSaved[x.k] ? '<button data-dp="del" class="sub">고른 값 지우기</button>' : ''}</div>` : ''}
+    </div>`).join('') : '<div class="msg">확인할 짝이 없어요.</div>'}`;
+  const ck = $('dupall'); if (ck) ck.onchange = () => { dupShowAll = ck.checked; drawDup(); };
+}
+async function sendDup() {
+  const p = dupPend(), ks = Object.keys(p); if (!ks.length || !ghTok() || !repoOf()) return;
+  try {
+    let cur = null, j = { v: 1, fix: {} };
+    try { cur = await ghApi('/contents/fix/fix.json?ref=main'); j = JSON.parse(b64d(cur.content)); } catch (e) { if (!/404/.test(e.message)) throw e; }
+    j.dup = j.dup || {};
+    ks.forEach(k => { if (p[k] && p[k].v !== 'del') j.dup[k] = p[k]; else delete j.dup[k]; });
+    await ghApi('/contents/fix/fix.json', { method: 'PUT', body: JSON.stringify({ message: `중복 확인에서 고른 짝 ${ks.length}건`, content: b64e(JSON.stringify(j, null, 1) + '\n'), sha: cur ? cur.sha : undefined, branch: 'main' }) });
+    setDupPend({}); dupSaved = j.dup;
+    try { await ghApi('/actions/workflows/update.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main' }) }); } catch (e) {}
+    alertMsg(`${ks.length}건을 보냈어요. 몇 분 뒤 업데이트에서 합계와 차트에 반영돼요.`);
+  } catch (e) { alertMsg('보내지 못했어요: ' + e.message); }
+}
 function alertMsg(t) { const m = document.querySelector('.vmsg') || Object.assign(document.createElement('div'), { className: 'msg vmsg' }); m.textContent = t; const bar = document.querySelector('.vbar'); if (bar && !m.isConnected) bar.after(m); }
 $('schB').addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b) return;
-  if (b.id === 'fxsend') return sendFix();
+  if (b.id === 'fxsend') return Promise.all([sendFix(), sendDup()]);
   if (b.id === 'fxlog') return openFixLog();
   if (b.id === 'fxback') return openVerify();
+  if (b.id === 'dupopen') return openDup();
+  if (b.dataset.dp) { // 중복 확인: 같은 거래 / 다른 거래 / 지우기. 여러 개를 연달아 고르면 잠시 뒤 한꺼번에 보냅니다.
+    const k = b.closest('.dupc').dataset.k, x = ((dupData && dupData.list) || []).find(y => y.k === k); if (!x) return;
+    const p = dupPend();
+    p[k] = b.dataset.dp === 'del' ? { v: 'del' } : { v: b.dataset.dp, sc: x.sc, corp: x.corp, c: x.c, a: { n: x.a.n, d: x.a.d, q: x.a.q, w: x.a.w }, b: { n: x.b.n, d: x.b.d, q: x.b.q, w: x.b.w }, at: new Date().toISOString().slice(0, 16) };
+    setDupPend(p); drawDup();
+    clearTimeout(dupTimer); dupTimer = setTimeout(() => sendDup().then(drawDup), 4000);
+    return;
+  }
+
   if (b.dataset.lg) { // 고른 기록에서 되돌리기·값 바꾸기
     const row = b.closest('.vlog'), n = row.dataset.n, p = fixPend(), e = fixLogData[n];
     if (b.dataset.lg === 'del') { p[n] = null; setPend(p); }

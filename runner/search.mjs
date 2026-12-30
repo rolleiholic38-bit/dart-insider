@@ -92,8 +92,9 @@ export function searchStep(ctx, deadline) {
   // 사용자가 고른 값이 바뀌면 그 종목 결과를 다시 만듭니다.
   if ((meta.fixH || '') !== (ctx.FIXH || '')) {
     Object.values(ctx.FIX || {}).forEach(f => { if (f && f.sc) changed.add(f.sc); });
+    Object.values(ctx.DUP || {}).forEach(f => { if (f && f.sc) changed.add(f.sc); }); // 중복 확인에서 고른 종목도 다시 만들기
     (meta.fixSc || []).forEach(sc => changed.add(sc)); // 지워진 값도 되돌리기
-    meta.fixSc = Object.values(ctx.FIX || {}).map(f => f && f.sc).filter(Boolean);
+    meta.fixSc = Object.values(ctx.FIX || {}).concat(Object.values(ctx.DUP || {})).map(f => f && f.sc).filter(Boolean);
     meta.fixH = ctx.FIXH || '';
   }
   if (meta.instV !== ctx.INST_V) {
@@ -504,6 +505,8 @@ const ABC = { a: '에이', b: '비', c: '씨', d: '디', e: '이', f: '에프', 
 const ko = s => pkey(s).replace(/(inc|corp|co|ltd|limited|corporation|holdings?)\.?/g, '').replace(/&/g, '앤').replace(/[.,]/g, '').replace(/[a-z]/g, c => ABC[c]);
 const bare = s => pkey(s).replace(/재단법인|사단법인|유한책임회사|유한회사|합자회사|합명회사|\(유한\)|\(유\)|\(재\)|\(사\)|\(합\)/g, '');
 const near = (a, b) => { const x = pkey(a), y = pkey(b); if (x === y) return true; if (x && y && bare(a) && bare(a) === bare(b)) return true; { const ka = ko(a), kb = ko(b), sh = ka.length <= kb.length ? ka : kb, lg = sh === ka ? kb : ka; if (sh.length >= 2 && lg.indexOf(sh) === 0 && /주식회사|\(주\)|㈜/.test(a + b)) return true; } const hx = x.replace(/[^가-힣]/g, ''), hy = y.replace(/[^가-힣]/g, ''); if (/[a-z]/.test(x + y) && hx.length >= 2 && hx === hy) return true; if (x && y && /[a-z]/.test(x + y) && ko(a) === ko(b)) return true; if (x && y && Math.min(x.length, y.length) >= 4 && (x.indexOf(y) === 0 || y.indexOf(x) === 0) && /조합|펀드|투자|회사|주식회사|\(주\)|㈜|홀딩스|유한/.test(a + b)) return true; const corp = /주식회사|\(주\)|㈜|조합|펀드|유한/; if (!x || !y || x.length !== y.length || x.length < 3 || (x.length < 5 && !(corp.test(a) && corp.test(b)))) return false; let d = 0; for (let i = 0; i < x.length; i++) if (x[i] !== y[i] && ++d > 1) return false; return true; };
+const dupKey = (a, b) => a.c + '|' + Math.abs(a.q) + '|' + [a.n + '@' + a.d, b.n + '@' + b.d].sort().join('|');
+let DUPD = {}; // 고른 결과(다른 거래로 고른 짝은 다시 묻지 않음)
 function dupPairs(list) {
   const rows = list.filter(e => (e.c === 'B' || e.c === 'S' || e.c === 'G') && e.q), out = [];
   for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {
@@ -512,12 +515,14 @@ function dupPairs(list) {
     if (a.c !== 'G' && a.p && b.p && Math.abs(a.p - b.p) > a.p * 0.01) continue;
     if (a.c !== 'G' && !near(a.w, b.w) && !(Math.abs(a.q) >= 10000 && a.p && b.p)) continue;
     if (!near(a.w, b.w) && a.src === '소유보고' && b.src === '소유보고') continue;
+    if (DUPD[dupKey(a, b)]) continue;
     out.push([a, b]);
   }
   return out;
 }
 let DBG = []; try { DBG = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'debug.txt'), 'utf8').split(/\s+/).filter(Boolean); } catch (e) {}
 export function exportSearch(site) {
+  try { DUPD = (JSON.parse(readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'fix', 'fix.json'), 'utf8')).dup) || {}; } catch (e) { DUPD = {}; }
   const meta = rj(path.join(DIR, 'meta.json'), null);
   const dst = path.join(site, 'data', 's');
   mkdirSync(dst, { recursive: true });
@@ -567,13 +572,17 @@ export function exportSearch(site) {
     if (today) { const d = new Date(Date.UTC(+today.slice(0, 4), +today.slice(4, 6) - 1, +today.slice(6, 8)) - 731 * 86400000); from = d.toISOString().slice(0, 10).replace(/-/g, ''); }
     // 차입금 점검: 차입금이 붙은 매수는 그 사람 이름이 취득자금 표(per)에 차입금과 함께 있어야 합니다.
     try {
-      let tagged = 0, bad = 0, old = 0, multi = 0, pbad = 0, dup = 0; const co2s = {};
+      let tagged = 0, bad = 0, old = 0, multi = 0, pbad = 0, dup = 0; const dupList = []; const co2s = {};
       const ctx0ok = (f, w) => (f.per || []).some(p => p.loan && (pk(p.w).includes(pk(w)) || pk(w).includes(pk(p.w)))) || (f.loans || []).some(l => pk(l.b).replace(/^\(유\)/, '').length && (pk(l.b).replace(/^\(유\)/, '').includes(pk(w).replace(/^\(유\)/, '')) || pk(w).replace(/^\(유\)/, '').includes(pk(l.b).replace(/^\(유\)/, '')))); const pk = x => String(x || '').replace(/\s+/g, '').replace(/주식회사|\(주\)|㈜/g, '').toLowerCase();
       for (const sc of have) {
         const o = rj(path.join(OUT, sc + '.json'), null); if (!o || !o.cc) continue;
         const co2 = rj(path.join(CO, o.cc + '.json'), null); if (!co2) continue; co2s[o.cc] = co2;
         // 같은 거래 두 번 점검: 묶지 못하고 남은 짝(수량 같고 7일 안, 다른 공시)
         if (DBG.includes(sc)) dupPairs(o.events || []).slice(0, 6).forEach(([a, b]) => [a, b].forEach(e => { const d = co2.docs[e.n]; const r = (co2.rows || []).find(r => r.n === e.n); console.log('[중복 추적]', sc, e.c, e.d, e.w, e.q, e.n, 'row', JSON.stringify(r || null), 'doc', JSON.stringify(d ? { t: d.t, v: d.v, l: (d.l || []).slice(0, 8) } : null).slice(0, 500)); }));
+        dupPairs(o.events || []).forEach(([a, b]) => { const pick = e => ({ d: e.d, w: e.w || '', q: Math.abs(e.q), p: e.p || null, src: e.src || '', n: e.n || '' });
+          // 추천: 같은 날 낸 공시 둘이 1만주 넘게 같은 수량·같은 단가면 '같은 거래'일 가능성이 높음(회사 이름이 바뀐 경우 등)
+          const rec = String(a.n).slice(0, 8) === String(b.n).slice(0, 8) && Math.abs(a.q) >= 10000 && a.p && b.p && Math.abs(a.p - b.p) <= a.p * 0.005;
+          dupList.push({ k: dupKey(a, b), sc, corp: o.corp || (stocks[sc] || [])[0] || sc, c: a.c, a: pick(a), b: pick(b), rec: rec ? 1 : undefined }); });
         dupPairs(o.events || []).forEach(([a, b]) => { dup++; if (dup <= 25) console.log('[중복 의심]', (stocks[sc] || [])[0] || sc, a.c, a.d, a.w, a.q, a.src, a.n, '↔', b.d, b.w, b.q, b.src, b.n); });
         (o.events || []).forEach(e => {
           if (e.pbad) { pbad++; if (pbad <= 8) console.log('[단가 점검] 종가와 60배 넘게 다름', (stocks[sc] || [])[0], e.d, e.w, '원문 단가', e.pbad, e.n); }
@@ -588,6 +597,8 @@ export function exportSearch(site) {
       console.log('[차입금 점검] 차입금 붙은 매수', tagged, '건 · 사람 불일치', bad, '건 · 예전 해석(다시 읽기 전)', old, '건 · 취득자금 표에 여러 사람 있는 보고서', multi, '건');
       console.log('[단가 점검] 원문 단가가 그날 종가와 60배 넘게 달라 종가로 추정한 거래', pbad, '건');
       console.log('[중복 의심] 같은 수량·7일 안·다른 공시인데 따로 센 거래 짝', dup, '건');
+      dupList.sort((x, y) => (y.rec ? 1 : 0) - (x.rec ? 1 : 0) || (x.a.d < y.a.d ? 1 : -1));
+      wj(path.join(dst, 'dups.json'), { ymd: today, n: dupList.length, list: dupList.slice(0, 1500) });
     } catch (e) { console.log('[차입금 점검] 오류', e.message); }
     wj(path.join(dst, 'period.json'), { ymd: today, from, ready: list.filter(x => x[3]).length, total: metaL.length, stocks, ev });
     console.log('[기간 보기] 종목', Object.keys(stocks).length, '거래', ev.length, '크기', Math.round(readFileSync(path.join(dst, 'period.json')).length / 1024) + 'KB');

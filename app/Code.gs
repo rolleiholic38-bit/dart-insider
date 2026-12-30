@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-30 v57';
+var APP_VERSION = '12-30 v58';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -729,6 +729,24 @@ function events_(rows, docs, price, withSell, instRatio) {
     if (gs.length === 1 && g.take) gs[0].take = g.take;
     delete gifts[k];
   });
+  // 사용자가 중복 확인 화면에서 '같은 거래'로 고른 짝은 한 번만 셉니다(소유보고 쪽, 없으면 단가 있는 쪽을 남김).
+  Object.keys(DUP || {}).forEach(function (key) {
+    var u = DUP[key]; if (!u || u.v !== 'same' || !u.a || !u.b) return;
+    var hit = function (e, x, n) { return (e.n === x.n || (n && n.indexOf(x.n) >= 0)) && e.d === x.d; };
+    if (u.c === 'G') {
+      var gk = function (x) { return Object.keys(gifts).filter(function (k) { var g = gifts[k]; return g && hit(g.e, x) && Math.max(g.ci, g.co) * g.e.q === x.q; })[0]; };
+      var g1 = gk(u.a), g2 = gk(u.b); if (g1 && g2 && g1 !== g2) { var dg = gifts[g2].e.src === '소유보고' ? g1 : g2; delete gifts[dg]; }
+      return;
+    }
+    var pool = u.c === 'S' ? sells : buys;
+    var fk = function (x) { return Object.keys(pool).filter(function (k) { var b = pool[k]; return b && hit(b.e, x, b.ns) && b.c * b.e.q === x.q; })[0]; };
+    var k1 = fk(u.a), k2 = fk(u.b); if (!k1 || !k2 || k1 === k2) return;
+    var e1 = pool[k1].e, e2 = pool[k2].e;
+    var keep = e1.src === '소유보고' ? k1 : e2.src === '소유보고' ? k2 : (e1.p || !e2.p ? k1 : k2), drop = keep === k1 ? k2 : k1;
+    if (!pool[keep].e.p && pool[drop].e.p) pool[keep].e.p = pool[drop].e.p;
+    if (withSell) { var ns0 = pool[keep].ns || (pool[keep].ns = [pool[keep].e.n]); (pool[drop].ns || [pool[drop].e.n]).forEach(function (x) { if (ns0.indexOf(x) < 0) ns0.push(x); }); }
+    delete pool[drop];
+  });
   var list = [], buy = 0, gift = 0, sell = 0, est = false;
   [[buys, 'B'], [sells, 'S']].forEach(function (pc) {
     Object.keys(pc[0]).forEach(function (k) {
@@ -769,6 +787,7 @@ function dupSuspects_(list) {
   for (var i = 0; i < rows.length; i++) for (var j = i + 1; j < rows.length; j++) {
     var a = rows[i], b = rows[j];
     if (a.c !== b.c || a.n === b.n || Math.abs(a.q) !== Math.abs(b.q) || Math.abs(dayNum_(a.d) - dayNum_(b.d)) > 7) continue;
+    if (DUP && DUP[dupKey_(a, b)]) continue; // 사용자가 이미 고른 짝
     if (a.c !== 'G' && a.p && b.p && Math.abs(a.p - b.p) > a.p * 0.01) continue; // 단가가 다르면 다른 거래
     if (a.c !== 'G' && !nameNear_(a.w, b.w) && !(Math.abs(a.q) >= 10000 && a.p && b.p)) continue;
     if (!nameNear_(a.w, b.w) && a.src === '소유보고' && b.src === '소유보고') continue; // 다른 임원이 각자 낸 소유보고는 각자의 거래(동양 임원 20,000주씩) // 다른 사람이 같은 수량을 산 것은 보통 별개(큰 덩어리·같은 단가만 의심)
@@ -1343,6 +1362,8 @@ var BIZ_RE = /(Holdings?|Corporation|Corp\.?|Co\.,?\s*Ltd|홀딩스|코퍼레이
 var LEI_RE = /^[0-9A-Z]{18}[0-9]{2}$/;
 // 사용자가 검증 화면에서 고른 값: 접수번호 → { B, S, GO, GI } (주식 수). 저장소 fix/fix.json 에서 읽습니다.
 var FIX = {}, FIXH = '';
+var DUP = {}; // 중복 확인 화면에서 고른 짝: 키 → { v: 'same'|'diff', sc, c, a: {n, d, q}, b: {n, d, q} }
+function dupKey_(a, b) { return a.c + '|' + Math.abs(a.q) + '|' + [a.n + '@' + a.d, b.n + '@' + b.d].sort().join('|'); }
 var FIX_CLS = ['B', 'S', 'GO', 'GI'];
 function fixDoc_(n, d) {
   var f = FIX[n];

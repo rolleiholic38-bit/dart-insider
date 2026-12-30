@@ -404,5 +404,20 @@ if (process.argv[2] && existsSync(process.argv[2])) {
 {
   ok('줄인 제출인 이름 = 회사 전체 이름', C.nameNear_('에스넷', '에스넷시스템(주)') && C.nameNear_('KX', '㈜케이엑스이노베이션') && C.nameNear_('애플이엔씨', '(유한)애플이엔씨') && !C.nameNear_('에스넷', '케이넷(주)'));
 }
+// 중복 확인 화면에서 '같은 거래'로 고른 짝은 한 번, '다른 거래'는 따로(점검에도 다시 안 나옴)
+{
+  const D = docsOf({ a: { t: 'own', l: [L('B', '장내매수(+)', '20241217', '', 115000, 3000)] }, b: { t: 'big', l: [L('B', '장내매수(+)', '20241217', '서재웅', 115000, 3000)] } });
+  const rows = [{ n: 'a', d: '20241219', f: '서대식', k: 'own' }, { n: 'b', d: '20241219', f: '서재웅', k: 'big' }];
+  const ev0 = C.events_(rows, D, 3000, true, true);
+  ok('고르기 전: 다른 이름은 따로 두 건, 점검에 나옴', ev0.list.length === 2 && C.dupSuspects_(ev0.list).length === 1, ev0.list.length);
+  const A = { c: 'B', n: 'a', d: '20241217', q: 115000 }, B = { c: 'B', n: 'b', d: '20241217', q: 115000 };
+  C.DUP = { [C.dupKey_(A, B)]: { v: 'same', sc: 'x', c: 'B', a: A, b: B } };
+  const ev1 = C.events_(rows, D, 3000, true, true);
+  ok('같은 거래로 고르면 소유보고 쪽 한 건', ev1.list.length === 1 && ev1.list[0].w === '서대식', ev1.list.map(x => x.w));
+  C.DUP = { [C.dupKey_(A, B)]: { v: 'diff', sc: 'x', c: 'B', a: A, b: B } };
+  const ev2 = C.events_(rows, D, 3000, true, true);
+  ok('다른 거래로 고르면 두 건 그대로, 점검에서 빠짐', ev2.list.length === 2 && C.dupSuspects_(ev2.list).length === 0);
+  C.DUP = {};
+}
 console.log(`회귀 테스트 ${pass}개 통과, ${fail}개 실패`);
 if (fail) process.exit(1);

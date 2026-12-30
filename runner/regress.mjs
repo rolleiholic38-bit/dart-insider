@@ -270,5 +270,15 @@ if (process.argv[2] && existsSync(process.argv[2])) {
   console.log(`고친 사례 ${n}건 다시 확인(아직 앱이 못 맞힌 사례 ${open}건은 제외)`);
 }
 
+// 삼익THK(26.11.12): 대량보유에 삼익HDS(주) 48만·32만주 매도, 최대주주변동에 삼익HDS 80.4만주 합계 한 줄 → 한 번만(80만주)
+{
+  const D = docsOf({
+    a: { t: 'big', l: [L('S', '장외매도(-)', '20261112', '삼익HDS(주)', -480000, 7298), L('S', '장외매도(-)', '20261112', '삼익HDS(주)', -320000, 7298)] },
+    b: { t: 'mx', l: [L('S', '장외매도(-)', '20261112', '삼익HDS', -804000, null)] }
+  });
+  const ev = C.events_([{ n: 'a', d: '20261113', f: '삼익HDS(주)', k: 'big' }, { n: 'b', d: '20261113', f: '삼익THK', k: 'mx' }], D, 7298, true, true);
+  const q = ev.list.filter(x => x.c === 'S').reduce((s, x) => s + x.q, 0);
+  ok('삼익THK 합계 줄 중복 매도', q === 800000, ev.list.map(x => [x.w, x.q, x.src]));
+}
 console.log(`회귀 테스트 ${pass}개 통과, ${fail}개 실패`);
 if (fail) process.exit(1);

@@ -1008,6 +1008,10 @@ function verifyDoc_(k, xml, parsed) {
         if (!x || x.length >= 40 || /\d{4}[.\-\/년]/.test(x) || /(단가|비고|변동일|종류|방법|사유|일자|\(원\)|\(주\))/.test(x)) return false;
         return /[가-힣]/.test(x) && (/\(\s*[+\-－]\s*\)$/.test(x) || /(매수|매도|매입|처분|증여|수증|취득|상속|행사|신규|소각|전환|배정|합병|분할|대여|상환|상여|기타)/.test(x));
       })[0];
+      // 임원 선임·퇴임 줄(신규선임(유상취득)(+), 임원퇴임(-) 등)은 신분이 바뀌어 보고 대상에 들고 난 것이지 거래가 아닙니다.
+      // 그 줄만 건너뛰고, 아래에 따로 적힌 장내매수 등은 그대로 셉니다.
+      if (reason && /(선임|퇴임|취임|사임|해임)/.test(String(reason).replace(/\s+/g, ''))) { lastR = null; return; }
+      if (reason && /^(취득\/?처분|취득|처분)$/.test(String(reason).replace(/\s+/g, ''))) reason = null; // 머리칸 낱말
       if (reason) lastR = reason; else reason = lastR;
       if (!reason) return;
       var vals = row.map(function (c) { var x = String(c).replace(/\s+/g, ''); return x === '-' ? 0 : num_(x); });
@@ -1015,7 +1019,7 @@ function verifyDoc_(k, xml, parsed) {
       for (var i = 0; i + 2 < vals.length && !found; i++) {
         var a = vals[i], dlt = vals[i + 1], b = vals[i + 2];
         if (a == null || dlt == null || b == null || !dlt) continue;
-        if (Math.abs(a + dlt - b) <= 1 && (Math.abs(dlt) >= 1) && !/\d{4}[.\-\/년]/.test(row[i + 1])) {
+        if (Math.abs(a + dlt - b) <= 1 && (Math.abs(dlt) >= 1) && dlt === Math.round(dlt) && !/\d{4}[.\-\/년]/.test(row[i + 1])) { // 주식 수는 정수(소수는 보유비율)
           found = true;
           // 같은 줄(변동 전·증감·변동 후가 같은 줄)이 요약표와 세부표에 두 번 실리면 한 번만
           var who2 = tWho || row.filter(function (c) { return /[가-힣A-Za-z]/.test(c) && c !== reason && !/(주식|보통주|우선주|의결권|종류)/.test(c); })[0] || '';

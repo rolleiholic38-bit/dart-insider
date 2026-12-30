@@ -792,7 +792,7 @@ function priceFn_(px, fallback) { var f = function (d) { return closeOn_(px, d) 
 var ABC_ = { a: '에이', b: '비', c: '씨', d: '디', e: '이', f: '에프', g: '지', h: '에이치', i: '아이', j: '제이', k: '케이', l: '엘', m: '엠', n: '엔', o: '오', p: '피', q: '큐', r: '알', s: '에스', t: '티', u: '유', v: '브이', w: '더블유', x: '엑스', y: '와이', z: '지' };
 function nameKo_(s) { return personKey_(s).replace(/(inc|corp|co|ltd|limited|corporation|holdings?)\.?/g, '').replace(/&/g, '앤').replace(/[.,]/g, '').replace(/[a-z]/g, function (c) { return ABC_[c]; }); }
 // 법인 형태 낱말(재단법인·유한회사 등)은 비교에서 뺍니다(재단법인 삼익문화재단 = 삼익문화재단, 킬링턴 유한회사 = 킬링턴).
-function bareName_(s) { return personKey_(s).replace(/재단법인|사단법인|유한책임회사|유한회사|합자회사|합명회사|\(유\)|\(재\)|\(사\)|\(합\)/g, ''); }
+function bareName_(s) { return personKey_(s).replace(/재단법인|사단법인|유한책임회사|유한회사|합자회사|합명회사|\(유한\)|\(유\)|\(재\)|\(사\)|\(합\)/g, ''); }
 function nameNear_(a, b) {
   var x = personKey_(a), y = personKey_(b);
   if (x === y) return true;
@@ -803,6 +803,10 @@ function nameNear_(a, b) {
   if (x && y && /[a-z]/.test(x + y) && nameKo_(a) === nameKo_(b)) return true;
   // 조합·펀드·회사 이름이 줄여 적힌 경우(인터베스트 ↔ 인터베스트딥테크투자조합, …사모투자 ↔ …사모투자합자회사): 네 글자 이상이 다른 이름의 앞부분이면 같은 곳
   if (x && y && Math.min(x.length, y.length) >= 4 && (x.indexOf(y) === 0 || y.indexOf(x) === 0) && /조합|펀드|투자|회사|주식회사|\(주\)|㈜|홀딩스|유한/.test(a + b)) return true;
+  // 공시 제출인 이름은 줄여 쓰는 일이 많습니다(에스넷 = 에스넷시스템(주), 에스엠 = (주)에스엠엔터테인먼트, KX = ㈜케이엑스이노베이션).
+  // 한쪽이 회사 표시((주)·㈜·주식회사)가 있는 이름이고, 다른 쪽(두 글자 이상)이 그 이름의 앞부분이면 같은 회사로 봅니다.
+  var ka = nameKo_(a), kb = nameKo_(b), sh = ka.length <= kb.length ? ka : kb, lg = sh === ka ? kb : ka;
+  if (sh.length >= 2 && lg.indexOf(sh) === 0 && /주식회사|\(주\)|㈜/.test(a + b)) return true;
   // 사람 이름(세 글자: 이학영/이학주)은 한 글자 차이도 다른 사람일 수 있어, 회사·조합 이름이거나 다섯 글자 이상일 때만 오타로 봅니다.
   var corp = /주식회사|\(주\)|㈜|조합|펀드|유한/;
   if (!x || !y || /이름확인필요/.test(x + y) || x.length !== y.length || x.length < 3 || (x.length < 5 && !(corp.test(a) && corp.test(b)))) return false;
@@ -1361,7 +1365,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 30; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 31; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

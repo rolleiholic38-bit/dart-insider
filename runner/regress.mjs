@@ -401,5 +401,8 @@ if (process.argv[2] && existsSync(process.argv[2])) {
   ok('DS단석: 같은 거래 두 건 넘게 겹치면 이름이 달라도 한 번(다른 임원 소유보고는 따로)', ev.list.length === 3 && ev.list.every(x => x.w !== '한지희'), ev.list.map(x => [x.w, x.q]));
   ok('영문+한글 이름은 한글 부분으로', C.nameNear_('Lee Drew Sukhwan 이석환', '이석환') && !C.nameNear_('Kim 이석환', '이석훈'));
 }
+{
+  ok('줄인 제출인 이름 = 회사 전체 이름', C.nameNear_('에스넷', '에스넷시스템(주)') && C.nameNear_('KX', '㈜케이엑스이노베이션') && C.nameNear_('애플이엔씨', '(유한)애플이엔씨') && !C.nameNear_('에스넷', '케이넷(주)'));
+}
 console.log(`회귀 테스트 ${pass}개 통과, ${fail}개 실패`);
 if (fail) process.exit(1);

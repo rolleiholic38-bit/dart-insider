@@ -635,7 +635,7 @@ async function openSch(cc, nm) {
       <td><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(e.n)}" target="_blank" rel="noopener">${esc(e.d.slice(2, 4) + '.' + e.d.slice(4, 6) + '.' + e.d.slice(6, 8))}</a></td>
       <td>${esc(e.w)}</td>
       <td>${e.c === 'R' ? ratioTxt(e) : e.c === 'T' ? '<b style="color:var(--tr)">자사주</b>' : `<span class="${e.c === 'B' ? 'yes' : ''}" style="${e.c === 'G' ? 'color:var(--gift);font-weight:700' : e.c === 'S' ? 'color:#2f6fde;font-weight:700' : ''}">${e.c === 'B' ? '매수' : e.c === 'S' ? '매도' : '증여'}</span> ${sh(e.q)}${e.x > 1 ? ` <span class="sub">(${sh(e.u)}×${e.x}건)</span>` : ''}${e.p ? '<br><span class="sub">@' + Math.round(e.p).toLocaleString('ko-KR') + '</span>' : ''}`}<br><span class="sub">${esc(e.src)}</span></td>
-      <td class="n">${e.c === 'R' ? '' : won(e.amt)}${e.est ? '<span class="est">*</span>' : ''}</td></tr>`).join('');
+      <td class="n">${e.c === 'R' ? '' : won(e.amt)}${e.est ? '<span class="est">*</span>' : ''}${e.pbad ? '<br><span class="sub">원문 단가 확인 필요 · 종가로 추정</span>' : ''}</td></tr>`).join('');
     $('schB').innerHTML = `<div class="kv">최근 2년 매수 <b>${won(s.buy)}</b> · 증여 <b>${won(s.gift)}</b>${s.sell ? ` · 매도 <b style="color:#2f6fde">${won(s.sell)}</b>` : ''}${s.cap ? ` · 당일 시총 <b>${won(s.cap)}</b> 대비 <b>${pct((s.buy + s.gift) / s.cap * 100)}</b>` : ''}${s.done < s.all ? ` <span class="est">(공시 ${s.done}/${s.all}건 읽음)</span>` : ''}</div>
       ${s.trN ? `<div class="kv">자사주 취득결정·신탁계약 <b style="color:var(--tr)">${s.trN}건</b>${s.tr ? ' · <b>' + won(s.tr) + '</b>' : ''}</div>` : ''}
       ${planBox(s.plans)}

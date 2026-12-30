@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-30 v48';
+var APP_VERSION = '12-30 v49';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -550,6 +550,7 @@ function planAdd_(rows, docs, list, ymd, price, shares) {
   return o;
 }
 function dayNum_(d) { d = String(d || ''); return Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)) / 86400000; }
+var PXBAD_ = []; // 단가 점검에 걸린 거래(업데이트 로그용)
 function events_(rows, docs, price, withSell, instRatio) {
   var done = 0, buys = {}, gifts = {}, sells = {}, ratios = [];
   rows.forEach(function (r) {
@@ -634,10 +635,13 @@ function events_(rows, docs, price, withSell, instRatio) {
   [[buys, 'B'], [sells, 'S']].forEach(function (pc) {
     Object.keys(pc[0]).forEach(function (k) {
       var b = pc[0][k], e = b.e, p = e.p || (typeof price === 'function' ? price(e.rd) : price);
+      // 단가 점검: 그날 종가와 10배 넘게 다르면 잘못 읽은 단가로 보고 종가로 추정합니다(한국토지신탁 @45,317,974 사례).
+      if (e.p && typeof price === 'function') { var cl = price(e.d || e.rd); if (cl && (e.p > cl * 10 || e.p * 10 < cl)) { PXBAD_.push({ n: e.n, d: e.d, w: e.w, p: e.p, close: cl }); e = Object.assign({}, e, { p: null, pbad: e.p }); p = cl; } }
       if (!e.p) est = true;
       var amt = p ? b.c * e.q * p : null;
       if (pc[1] === 'B') buy += amt || 0; else sell += amt || 0;
       var row = { d: e.d, w: e.w, c: pc[1], q: b.c * e.q, p: e.p, amt: amt, est: !e.p, src: e.src, n: e.n };
+      if (e.pbad) row.pbad = e.pbad;
       if (b.ns) row.ns = b.ns;
       list.push(row);
     });
@@ -921,6 +925,7 @@ function parseDoc_(reportNm, xml) {
   var k = kindOf_(reportNm) || 'own';
   var out = k === 'plan' ? parsePlan_(tables_(xml), xml) : parseOwn_(tables_(xml), k);
   out.v = docVer_(k);
+  out.pp = 1; // 단가 칸 두 줄을 따로 읽는 해석
   try { out.chk = verifyDoc_(k, xml, out); } catch (e) { out.chk = { err: String(e && e.message || e).slice(0, 80) }; }
   return out;
 }
@@ -1117,7 +1122,7 @@ function parseOwn_(tables, kind) {
       }
       if (ri < 0) return;
       var reason = cells[ri].replace(/\s+/g, '');
-      var date = null, dDist = 99, kindTxt = '', who = '', nums = [];
+      var date = null, dDist = 99, kindTxt = '', who = '', nums = [], pairs = {};
       for (var k = 0; k < cells.length; k++) {
         if (k === ri) continue;
         var cv = cells[k];
@@ -1131,6 +1136,9 @@ function parseOwn_(tables, kind) {
           continue;
         }
         // 처음 산 경우 변동 전 칸이 '-'로 적혀 있어 0으로 읽습니다(예: 오스코텍 신규 1,500주).
+        // 단가 칸에 숫자 두 줄("45,317" 위, "(974)" 아래)이 있으면 절대 이어 붙이지 않습니다. 윗줄을 쓰되, 윗줄이 증감 수량과 같으면 괄호 안 값을 단가로 봅니다(한국토지신탁 심창우 사례).
+        var pm = cv.match(/^\s*([\d,]+(?:\.\d+)?)\s*\(\s*([\d,]+(?:\.\d+)?)\s*\)\s*$/);
+        if (pm && (k > ri || kind !== 'own')) { pairs[nums.length] = num_(pm[2]); nums.push(num_(pm[1])); continue; }
         if (k > ri || kind !== 'own') nums.push(/^\s*[-－]\s*$/.test(cv) ? 0 : num_(cv));
       }
       // 이름 칸이 위 줄과 합쳐져(rowspan) 빠진 줄은 위 줄의 이름을 이어 씁니다.
@@ -1142,6 +1150,7 @@ function parseOwn_(tables, kind) {
       if (/(신규상장|선임|퇴임|취임|사임|해임)/.test(reason)) return;
       var tri = triple_(nums, sign, order);
       if (!tri) return;
+      if (tri.pi != null && pairs[tri.pi] != null && Math.abs(tri.p) === Math.abs(tri.q)) tri.p = pairs[tri.pi];
       n++;
       var s = tri.q > 0 ? 1 : -1;
       var cls = null;
@@ -1249,13 +1258,13 @@ function triple_(nums, sign, order) {
     });
   }
   if (!best) return null;
-  var p = null;
+  var p = null, pi = null;
   for (var m = best.end + 1; m < nums.length; m++) {
     var v = nums[m];
-    if (v != null && v >= 1 && v < 1e8 && Math.abs(v - Math.round(v)) < 1e-9) { p = v; break; }
+    if (v != null && v >= 1 && v < 1e8 && Math.abs(v - Math.round(v)) < 1e-9) { p = v; pi = m; break; }
     if (v != null) break;
   }
-  return { b: best.b, q: best.q, a: best.a, p: p };
+  return { b: best.b, q: best.q, a: best.a, p: p, pi: pi };
 }
 
 /** 거래계획보고서 → { c: 'B'|'G'|'S'|'?', q, p, amt, per, pur, typ } */

@@ -329,7 +329,7 @@ function buildCompany(ctx, meta, x, today, ok) {
       log('공시 목록 오류', name, e.message); return out;
     }
   }
-  const needD = d => !d || (d.err && d.err < 3);
+  const needD = d => !d || (d.err && d.err < 3) || (!d.pp && (d.l || []).some(l => l.p && l.p > 5e6)); // 단가가 500만원 넘게 읽힌 공시(두 줄이 붙은 단가 의심)는 새 해석으로 다시 읽기
   const since = ctx.ymdShift_(today, -DAYS);
   // 자사주 취득결정·신탁계약 목록(3년)
   if (!co.trl) {
@@ -401,6 +401,7 @@ function compact(d) {
   if (d.t === 'plan') return { pv: d.v, pl: { c: d.c, typ: d.typ || '', q: d.q || null, per: d.per || '', who: (d.who || []).slice(0, 4), amt: d.amt || null } };
   const o = { l: (d.l || []).filter(l => !(l.c === 'B' && /(선택권|청구권|행사|인수권|전환)/.test(l.r || ''))).map(l => ({ c: l.c, d: l.d, w: l.w, q: l.q, p: l.p, b: l.b })), r1: 1 };
   if (d.fund && d.fund.loan) o.f = d.fund;
+  if (d.pp) o.pp = 1;
   if (d.t === 'big') { o.rv = 1; if (d.ratio) o.ratio = d.ratio; }
   return o;
 }
@@ -540,12 +541,13 @@ export function exportSearch(site) {
     if (today) { const d = new Date(Date.UTC(+today.slice(0, 4), +today.slice(4, 6) - 1, +today.slice(6, 8)) - 731 * 86400000); from = d.toISOString().slice(0, 10).replace(/-/g, ''); }
     // 차입금 점검: 차입금이 붙은 매수는 그 사람 이름이 취득자금 표(per)에 차입금과 함께 있어야 합니다.
     try {
-      let tagged = 0, bad = 0, old = 0, multi = 0; const co2s = {};
+      let tagged = 0, bad = 0, old = 0, multi = 0, pbad = 0; const co2s = {};
       const ctx0ok = (f, w) => (f.per || []).some(p => p.loan && (pk(p.w).includes(pk(w)) || pk(w).includes(pk(p.w)))) || (f.loans || []).some(l => pk(l.b).replace(/^\(유\)/, '').length && (pk(l.b).replace(/^\(유\)/, '').includes(pk(w).replace(/^\(유\)/, '')) || pk(w).replace(/^\(유\)/, '').includes(pk(l.b).replace(/^\(유\)/, '')))); const pk = x => String(x || '').replace(/\s+/g, '').replace(/주식회사|\(주\)|㈜/g, '').toLowerCase();
       for (const sc of have) {
         const o = rj(path.join(OUT, sc + '.json'), null); if (!o || !o.cc) continue;
         const co2 = rj(path.join(CO, o.cc + '.json'), null); if (!co2) continue; co2s[o.cc] = co2;
         (o.events || []).forEach(e => {
+          if (e.pbad) { pbad++; if (pbad <= 8) console.log('[단가 점검] 종가와 10배 넘게 다름', (stocks[sc] || [])[0], e.d, e.w, '원문 단가', e.pbad, e.n); }
           if (!e.loan) return; tagged++;
           const d = co2.docs[e.n]; const per = d && d.f && d.f.per;
           if (per && !ctx0ok(d.f, e.w)) { bad++; if (bad <= 5) console.log('[차입금 점검] 사람 불일치', sc, e.d, e.w, e.n); }
@@ -555,6 +557,7 @@ export function exportSearch(site) {
       }
       Object.values(co2s).forEach(c => Object.values(c.docs || {}).forEach(d => { if (d && d.f && d.f.per && d.f.per.length > 1 && d.f.loan) multi++; }));
       console.log('[차입금 점검] 차입금 붙은 매수', tagged, '건 · 사람 불일치', bad, '건 · 예전 해석(다시 읽기 전)', old, '건 · 취득자금 표에 여러 사람 있는 보고서', multi, '건');
+      console.log('[단가 점검] 원문 단가가 종가와 10배 넘게 달라 종가로 추정한 거래', pbad, '건');
     } catch (e) { console.log('[차입금 점검] 오류', e.message); }
     wj(path.join(dst, 'period.json'), { ymd: today, from, ready: list.filter(x => x[3]).length, total: metaL.length, stocks, ev });
     console.log('[기간 보기] 종목', Object.keys(stocks).length, '거래', ev.length, '크기', Math.round(readFileSync(path.join(dst, 'period.json')).length / 1024) + 'KB');

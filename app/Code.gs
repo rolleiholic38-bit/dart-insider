@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-30 v50';
+var APP_VERSION = '12-30 v51';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -413,8 +413,8 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
   if (d.t !== 'plan') {
     (d.l || []).forEach(function (l) {
       if (l.c === 'S' || (l.c === 'B' && NOTBUY_RE.test(l.r || ''))) return; // 카드에는 매수·증여 줄만
-      var lp = l.p, cl = l.d ? pAt(l.d) : pDay;
-      if (lp && cl && (lp > cl * 10 || lp * 10 < cl)) lp = null; // 단가 점검(종가와 10배 넘게 다르면 종가로)
+      var lp = l.p, cl = pAt.strict(l.d || ymd);
+      if (lp && cl && (lp > cl * 60 || lp * 60 < cl)) lp = null; // 단가 점검(그날 종가와 60배 넘게 다르면 종가로: 두 줄이 붙은 단가는 수천 배)
       var p = lp || pDay;
       lines.push({ r: l.r, d: l.d, w: l.w || '', q: l.q, p: lp, amt: p ? Math.abs(l.q) * p : null });
     });
@@ -641,8 +641,8 @@ function events_(rows, docs, price, withSell, instRatio) {
   [[buys, 'B'], [sells, 'S']].forEach(function (pc) {
     Object.keys(pc[0]).forEach(function (k) {
       var b = pc[0][k], e = b.e, p = e.p || (typeof price === 'function' ? price(e.rd) : price);
-      // 단가 점검: 그날 종가와 10배 넘게 다르면 잘못 읽은 단가로 보고 종가로 추정합니다(한국토지신탁 @45,317,974 사례).
-      if (e.p && typeof price === 'function') { var cl = price(e.d || e.rd); if (cl && (e.p > cl * 10 || e.p * 10 < cl)) { PXBAD_.push({ n: e.n, d: e.d, w: e.w, p: e.p, close: cl }); e = Object.assign({}, e, { p: null, pbad: e.p }); p = cl; } }
+      // 단가 점검: 그날 실제 종가와 60배 넘게 다르면(액면분할 정도의 차이는 남김) 잘못 읽은 단가로 보고 종가로 추정합니다(한국토지신탁 @45,317,974 사례).
+      if (e.p && typeof price === 'function' && price.strict) { var cl = price.strict(e.d || e.rd); if (cl && (e.p > cl * 60 || e.p * 60 < cl)) { PXBAD_.push({ n: e.n, d: e.d, w: e.w, p: e.p, close: cl }); e = Object.assign({}, e, { p: null, pbad: e.p }); p = cl; } }
       if (!e.p) est = true;
       var amt = p ? b.c * e.q * p : null;
       if (pc[1] === 'B') buy += amt || 0; else sell += amt || 0;
@@ -679,7 +679,7 @@ function closeOn_(px, ymd) {
   return ans;
 }
 /** 단가가 없는 거래의 추정가: 공시일 종가 → 없으면 주어진 값 */
-function priceFn_(px, fallback) { return function (d) { return closeOn_(px, d) || fallback; }; }
+function priceFn_(px, fallback) { var f = function (d) { return closeOn_(px, d) || fallback; }; f.strict = function (d) { return closeOn_(px, d); }; return f; } // strict: 그날까지의 실제 종가만(상장 전이면 없음)
 
 function personKey_(s) {
   return String(s || '').replace(/\s+/g, '').replace(/주식회사|\(주\)|㈜/g, '').toLowerCase();
@@ -1228,7 +1228,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 12; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 13; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

@@ -547,7 +547,7 @@ export function exportSearch(site) {
         const o = rj(path.join(OUT, sc + '.json'), null); if (!o || !o.cc) continue;
         const co2 = rj(path.join(CO, o.cc + '.json'), null); if (!co2) continue; co2s[o.cc] = co2;
         (o.events || []).forEach(e => {
-          if (e.pbad) { pbad++; if (pbad <= 8) console.log('[단가 점검] 종가와 10배 넘게 다름', (stocks[sc] || [])[0], e.d, e.w, '원문 단가', e.pbad, e.n); }
+          if (e.pbad) { pbad++; if (pbad <= 8) console.log('[단가 점검] 종가와 60배 넘게 다름', (stocks[sc] || [])[0], e.d, e.w, '원문 단가', e.pbad, e.n); }
           if (!e.loan) return; tagged++;
           const d = co2.docs[e.loanN || e.n]; const per = d && d.f && d.f.per;
           if (per && !ctx0ok(d.f, e.w)) { bad++; if (bad <= 5) console.log('[차입금 점검] 사람 불일치', sc, e.d, e.w, e.loanN || e.n, JSON.stringify((d && d.f && d.f.per || []).map(p => [p.w, p.loan])).slice(0, 160), JSON.stringify((d && d.f && d.f.loans || []).map(l => [l.b, l.amt])).slice(0, 160)); }
@@ -557,7 +557,7 @@ export function exportSearch(site) {
       }
       Object.values(co2s).forEach(c => Object.values(c.docs || {}).forEach(d => { if (d && d.f && d.f.per && d.f.per.length > 1 && d.f.loan) multi++; }));
       console.log('[차입금 점검] 차입금 붙은 매수', tagged, '건 · 사람 불일치', bad, '건 · 예전 해석(다시 읽기 전)', old, '건 · 취득자금 표에 여러 사람 있는 보고서', multi, '건');
-      console.log('[단가 점검] 원문 단가가 종가와 10배 넘게 달라 종가로 추정한 거래', pbad, '건');
+      console.log('[단가 점검] 원문 단가가 그날 종가와 60배 넘게 달라 종가로 추정한 거래', pbad, '건');
     } catch (e) { console.log('[차입금 점검] 오류', e.message); }
     wj(path.join(dst, 'period.json'), { ymd: today, from, ready: list.filter(x => x[3]).length, total: metaL.length, stocks, ev });
     console.log('[기간 보기] 종목', Object.keys(stocks).length, '거래', ev.length, '크기', Math.round(readFileSync(path.join(dst, 'period.json')).length / 1024) + 'KB');

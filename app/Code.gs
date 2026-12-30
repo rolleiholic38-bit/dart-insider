@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-30 v53';
+var APP_VERSION = '12-30 v54';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -663,7 +663,7 @@ function events_(rows, docs, price, withSell, instRatio) {
     Object.keys(pc[0]).forEach(function (k) {
       var b = pc[0][k], e = b.e, p = e.p || (typeof price === 'function' ? price(e.rd) : price);
       // 단가 점검: 그날 실제 종가와 60배 넘게 다르면(액면분할 정도의 차이는 남김) 잘못 읽은 단가로 보고 종가로 추정합니다(한국토지신탁 @45,317,974 사례).
-      if (e.p && typeof price === 'function' && price.strict) { var cl = price.strict(e.d || e.rd); if (cl && (e.p > cl * 60 || e.p * 60 < cl)) { PXBAD_.push({ n: e.n, d: e.d, w: e.w, p: e.p, close: cl }); e = Object.assign({}, e, { p: null, pbad: e.p }); p = cl; } }
+      if (e.p && typeof price === 'function' && price.strict) { var cl = price.strict(e.d || e.rd); if (cl && (e.p > cl * 60 || e.p * 60 < cl || (e.p === e.q && (e.p > cl * 3 || e.p * 3 < cl)))) { PXBAD_.push({ n: e.n, d: e.d, w: e.w, p: e.p, close: cl }); e = Object.assign({}, e, { p: null, pbad: e.p }); p = cl; } }
       if (!e.p) est = true;
       var amt = p ? b.c * e.q * p : null;
       if (pc[1] === 'B') buy += amt || 0; else sell += amt || 0;
@@ -1249,7 +1249,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 20; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 21; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

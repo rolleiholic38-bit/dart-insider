@@ -280,5 +280,12 @@ if (process.argv[2] && existsSync(process.argv[2])) {
   const q = ev.list.filter(x => x.c === 'S').reduce((s, x) => s + x.q, 0);
   ok('삼익THK 합계 줄 중복 매도', q === 800000, ev.list.map(x => [x.w, x.q, x.src]));
 }
+// 삼익THK(26.04.09): 대량보유 단가 칸에 수량(222,029)이 읽혀 492억으로 잡힘 → 단가가 수량과 같고 종가와 3배 넘게 다르면 종가로
+{
+  const D = docsOf({ a: { t: 'big', l: [L('S', '장내매도(-)', '20260409', '진영길', -222029, 222029)] } });
+  const pf = d => 14000; pf.strict = d => 14000;
+  const ev = C.events_([{ n: 'a', d: '20260415', f: '진영길', k: 'big' }], D, pf, true, true);
+  ok('삼익THK 단가=수량 오독', ev.sell < 222029 * 20000, ev.sell);
+}
 console.log(`회귀 테스트 ${pass}개 통과, ${fail}개 실패`);
 if (fail) process.exit(1);

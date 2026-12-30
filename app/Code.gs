@@ -646,6 +646,23 @@ function events_(rows, docs, price, withSell, instRatio) {
       } else kept.push(k);
     });
   });
+  // 두 공시(소유보고 하나와 대량보유·최대주주변동 하나)가 같은 수량·이틀 안의 거래를 두 건 넘게 똑같이 적었으면, 이름이 달라도(이름 칸을 잘못 읽었거나 회사 이름이 바뀜:
+  // DS단석 한수현/한지희, 한국선재 MH머트리얼즈/만호제강) 같은 거래들로 보고 소유보고 쪽을 남깁니다. 본인이 낸 소유보고의 이름이 맞는 이름입니다.
+  [buys, sells].forEach(function (pool) {
+    var ks = Object.keys(pool), pair = {};
+    ks.forEach(function (k) {
+      var e = pool[k].e; if (e.src !== '소유보고') return;
+      ks.forEach(function (j) {
+        var f = pool[j].e; if (j === k || f.src === '소유보고' || f.n === e.n || nameNear_(f.w, e.w)) return;
+        if (pool[j].c * f.q !== pool[k].c * e.q || Math.abs(dayNum_(f.d) - dayNum_(e.d)) > 2) return;
+        var pk = e.n + '|' + f.n; (pair[pk] = pair[pk] || []).push([k, j]);
+      });
+    });
+    Object.keys(pair).forEach(function (pk) {
+      var m = pair[pk]; if (m.length < 2) return;
+      m.forEach(function (kj) { if (pool[kj[0]] && pool[kj[1]]) { if (!pool[kj[0]].e.p && pool[kj[1]].e.p) pool[kj[0]].e.p = pool[kj[1]].e.p; delete pool[kj[1]]; } });
+    });
+  });
   // 한 공시에 합계 한 줄로 적힌 거래(최대주주변동 "삼익HDS 매도 80.4만주")를 다른 공시가 여러 줄로 나눠 적었으면(대량보유 48만+32만),
   // 같은 사람·같은 방향·14일 안의(계약일·결제일 차이: 드림인사이트 11/20 ↔ 12/01·12/02) 다른 공시 줄 수량 합이 그 한 줄과 같으면(2% 이내) 같은 거래로 보고, 단가 없는 쪽을 지웁니다(삼익THK 26.11.12).
   [buys, sells].forEach(function (pool) {
@@ -780,6 +797,9 @@ function nameNear_(a, b) {
   var x = personKey_(a), y = personKey_(b);
   if (x === y) return true;
   if (x && y && bareName_(a) && bareName_(a) === bareName_(b)) return true;
+  // 영문과 한글을 같이 적은 이름("Lee Drew Sukhwan 이석환")은 한글 부분이 같으면 같은 사람
+  var hx = x.replace(/[^가-힣]/g, ''), hy = y.replace(/[^가-힣]/g, '');
+  if (/[a-z]/.test(x + y) && hx.length >= 2 && hx === hy) return true;
   if (x && y && /[a-z]/.test(x + y) && nameKo_(a) === nameKo_(b)) return true;
   // 조합·펀드·회사 이름이 줄여 적힌 경우(인터베스트 ↔ 인터베스트딥테크투자조합, …사모투자 ↔ …사모투자합자회사): 네 글자 이상이 다른 이름의 앞부분이면 같은 곳
   if (x && y && Math.min(x.length, y.length) >= 4 && (x.indexOf(y) === 0 || y.indexOf(x) === 0) && /조합|펀드|투자|회사|주식회사|\(주\)|㈜|홀딩스|유한/.test(a + b)) return true;
@@ -1341,7 +1361,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 29; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 30; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

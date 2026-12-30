@@ -490,6 +490,27 @@ export function exportSearch(site) {
   } catch (e) { console.log('[검색 debug] 오류', e.message); }
   ['066570', '005930'].forEach(sc => { const x = ((meta && meta.list) || []).find(y => y[0] === sc); console.log('[검색] 목록 확인', sc, x ? x[2] : '목록에 없음', have.has(sc) ? '파일 있음' : '파일 없음', dout[sc] ? '개요 있음' : '개요 없음'); });
   console.log('[검색] 기업개요 받은 종목', Object.keys(dout).length);
+  // 기간 보기(6개월·1년·2년): 모든 종목의 최근 2년 매수·증여 거래를 한 파일로(차입금이 붙은 매수 포함)
+  try {
+    const metaL = (meta && meta.list) || [], byCode = {}; metaL.forEach(x => { byCode[x[0]] = x; });
+    const stocks = {}, ev = []; let today = '', from = '';
+    for (const sc of have) {
+      const o = rj(path.join(OUT, sc + '.json'), null); if (!o || !o.events) continue;
+      if (!today || o.ymd > today) today = o.ymd;
+      const x = byCode[sc] || [], px = o.prices || [], last = px.length ? px[px.length - 1][1] : null;
+      const cap = x[4] ? x[4] * 1e8 : null, shares = cap && last ? Math.round(cap / last) : null;
+      let k = 0;
+      const cut = (() => { const d = new Date(Date.UTC(+o.ymd.slice(0, 4), +o.ymd.slice(4, 6) - 1, +o.ymd.slice(6, 8)) - 731 * 86400000); return d.toISOString().slice(0, 10).replace(/-/g, ''); })();
+      o.events.forEach(e => {
+        if ((e.c !== 'B' && e.c !== 'G') || !e.d || e.d < cut) return;
+        ev.push([sc, e.d, e.c, e.w || '', e.q || 0, Math.round(e.amt || 0), e.est ? 1 : 0, e.loan || 0, e.n || '']); k++;
+      });
+      if (k) stocks[sc] = [o.corp, o.mkt || '', shares, cap, o.ready ? 1 : 0, o.cc || ''];
+    }
+    if (today) { const d = new Date(Date.UTC(+today.slice(0, 4), +today.slice(4, 6) - 1, +today.slice(6, 8)) - 731 * 86400000); from = d.toISOString().slice(0, 10).replace(/-/g, ''); }
+    wj(path.join(dst, 'period.json'), { ymd: today, from, ready: list.filter(x => x[3]).length, total: metaL.length, stocks, ev });
+    console.log('[기간 보기] 종목', Object.keys(stocks).length, '거래', ev.length, '크기', Math.round(readFileSync(path.join(dst, 'period.json')).length / 1024) + 'KB');
+  } catch (e) { console.log('[기간 보기] 오류', e.message); }
   wj(path.join(dst, 'list.json'), { at: meta && meta.at, total: ((meta && meta.list) || []).length, ready: list.filter(x => x[3]).length, list });
   return list.length;
 }

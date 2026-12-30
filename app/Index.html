@@ -48,7 +48,8 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 .chips{display:flex;gap:6px;padding:10px 14px 0;flex-wrap:wrap;align-items:center}
 .chip{min-height:36px;border-radius:18px;padding:0 14px;font-size:14px}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
-.chips select{min-height:36px;font-size:14px;margin-inline-start:auto}
+.chips select{min-height:36px;font-size:14px}
+.chips #sort{margin-inline-start:auto}
 .stat{padding:8px 14px 4px;color:var(--mute);font-size:13px}
 .stat b{color:var(--ink)}
 main{padding:6px 10px 40px;max-width:900px;margin:0 auto}
@@ -147,9 +148,27 @@ td a{color:inherit}
   <button class="chip" data-f="all" aria-pressed="true">전체</button>
   <button class="chip" data-f="buy" aria-pressed="false">매수</button>
   <button class="chip" data-f="gift" aria-pressed="false">증여</button>
+  <button class="chip" data-f="loan" aria-pressed="false">차입매수</button>
   <button class="chip" data-f="plan" aria-pressed="false">거래계획</button>
   <button class="chip" id="macroBtn" type="button">거시지표</button>
   <button class="chip" id="verBtn" type="button">검증</button>
+  <select id="per" aria-label="기간">
+    <option value="day">당일</option>
+    <option value="6">6개월</option>
+    <option value="12">1년</option>
+    <option value="24">2년</option>
+  </select>
+  <select id="th" aria-label="기준">
+    <option value="">기준 없음</option>
+    <option value="a5">5억 이상</option>
+    <option value="a10">10억 이상</option>
+    <option value="a50">50억 이상</option>
+    <option value="a100">100억 이상</option>
+    <option value="p0.5">지분 0.5% 이상</option>
+    <option value="p1">지분 1% 이상</option>
+    <option value="p3">지분 3% 이상</option>
+    <option value="p5">지분 5% 이상</option>
+  </select>
   <select id="sort" aria-label="정렬">
     <option value="amt">금액순</option>
     <option value="ratio">시총 대비순</option>
@@ -410,13 +429,94 @@ function grouped(src) {
   return out;
 }
 
+/* ---------- 기간 보기: 최근 6개월·1년·2년의 종목별 매수·증여 합계 (종목검색에 쓰는 2년치 거래 자료) ---------- */
+let perData = null, perLoading = null;
+const loadPer = () => perData ? Promise.resolve(perData) : perLoading || (perLoading = getJson('data/s/period.json').then(j => { perLoading = null; return (perData = j); }));
+const ymdMinus = (ymd, months) => { const d = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1 - months, +ymd.slice(6, 8))); return d.toISOString().slice(0, 10).replace(/-/g, ''); };
+const dShort = d => String(d || '').replace(/^\d\d(\d\d)(\d\d)(\d\d)$/, '$1.$2.$3');
+async function renderPeriod() {
+  const L = $('list'), mo = Number($('per').value);
+  if (!perData) { $('stat').textContent = '기간 자료를 불러오는 중…'; L.innerHTML = ''; }
+  const P = await loadPer();
+  if ($('per').value === 'day') return;
+  if (!P || !P.ev) { $('stat').textContent = '기간 자료가 아직 없어요. 다음 자동 업데이트 뒤에 다시 열어 주세요.'; L.innerHTML = ''; return; }
+  const from = ymdMinus(P.ymd, mo), per = {};
+  P.ev.forEach(([sc, d, c, w, q, amt, est, loan, n]) => {
+    if (d < from) return;
+    const o = per[sc] || (per[sc] = { sc, buy: 0, gift: 0, loan: 0, bq: 0, gq: 0, nb: 0, ng: 0, nl: 0, last: '', est: false, who: {} });
+    if (c === 'B') { o.buy += amt; o.bq += q; o.nb++; if (loan) { o.loan += loan; o.nl++; } } else { o.gift += amt; o.gq += q; o.ng++; }
+    if (est) o.est = true;
+    if (d > o.last) o.last = d;
+    const k = c + '|' + w, x = o.who[k] || (o.who[k] = { c, w, amt: 0, q: 0, loan: 0, last: '' });
+    x.amt += amt; x.q += q; x.loan += loan || 0; if (d > x.last) x.last = d;
+  });
+  const th = thOf();
+  let rows = Object.values(per).map(o => {
+    const st = P.stocks[o.sc] || [];
+    o.nm = st[0] || o.sc; o.mkt = st[1] || ''; o.shares = st[2]; o.cap = st[3];
+    o.bp = o.shares ? o.bq / o.shares * 100 : null; o.gp = o.shares ? o.gq / o.shares * 100 : null;
+    o.v = filt === 'buy' ? o.buy : filt === 'gift' ? o.gift : filt === 'loan' ? o.loan : o.buy + o.gift;
+    o.vp = filt === 'buy' ? o.bp : filt === 'gift' ? o.gp : filt === 'loan' ? (o.shares && o.buy ? o.bp * o.loan / o.buy : null) : (o.bp != null ? o.bp + o.gp : null);
+    return o;
+  });
+  if (filt === 'buy') rows = rows.filter(o => o.nb);
+  if (filt === 'gift') rows = rows.filter(o => o.ng);
+  if (filt === 'loan') rows = rows.filter(o => o.loan);
+  if (th) rows = rows.filter(o => th.a ? o.v >= th.a : o.vp != null && o.vp >= th.p);
+  const s = $('sort').value;
+  const key = { amt: o => o.v, ins: o => o.v, ratio: o => o.vp || 0, time: o => Number(o.last), cap: o => o.cap || 0 }[s];
+  rows.sort((a, b) => key(b) - key(a));
+  const total = rows.length, shown = rows.slice(0, 200);
+  const nmF = { all: '매수·증여', buy: '매수', gift: '증여', loan: '차입매수', plan: '매수·증여' }[filt];
+  L.innerHTML = filt === 'plan' ? '<div class="empty">거래계획은 당일 보기에서 볼 수 있어요. 기간 보기는 실제 매수·증여 합계예요.</div>'
+    : shown.length ? shown.map(o => perCard(o)).join('') + (total > shown.length ? `<div class="empty">위 200종목만 보여요. 기준을 올리면 더 좁혀져요.</div>` : '')
+    : '<div class="empty">이 기간·기준에 맞는 종목이 없어요.</div>';
+  const sum = rows.reduce((a, o) => (a.b += o.buy, a.g += o.gift, a.l += o.loan, a), { b: 0, g: 0, l: 0 });
+  $('stat').innerHTML = [`<b>${total}종목</b>`, `${nmF} · 최근 ${mo >= 12 ? mo / 12 + '년' : mo + '개월'} (${dShort(from)}~${dShort(P.ymd)})`,
+    filt !== 'gift' ? `매수 ${won(sum.b)}` : '', filt !== 'buy' && filt !== 'loan' ? `증여 ${won(sum.g)}` : '', sum.l ? `<span class="lo">차입 ${won(sum.l)}</span>` : '',
+    th ? '기준 ' + esc($('th').selectedOptions[0].textContent) : '',
+    P.ready < P.total ? `<span class="est">2년치 자료를 다 모은 종목 ${P.ready}/${P.total}</span>` : '',
+    '금액은 거래일 종가로 계산한 것이 섞여 있어요'].filter(Boolean).join(' · ');
+}
+function perCard(o) {
+  const ppl = Object.values(o.who).filter(x => filt === 'buy' || filt === 'loan' ? x.c === 'B' && (filt !== 'loan' || x.loan) : filt === 'gift' ? x.c === 'G' : true)
+    .sort((a, b) => b.amt - a.amt).slice(0, 4);
+  const ln = ppl.map(x => `<div class="ln">${esc(x.w)} · ${x.c === 'B' ? '매수' : '증여'} ${sh(x.q)} · <b>${won(x.amt)}</b>${x.loan ? ` <span class="loan">(차입 ${won(x.loan)})</span>` : ''} <span class="sub">${dShort(x.last)}</span></div>`).join('');
+  const pc = v => v == null ? '-' : (v >= 10 ? v.toFixed(1) : v.toFixed(2)) + '%';
+  return `<div class="card">
+    <div>
+      <div class="nm">${esc(o.nm)}</div>
+      <div class="tags">${o.mkt ? `<span class="tag">${esc(o.mkt)}</span>` : ''}${o.nb ? `<span class="tag">매수 ${o.nb}건</span>` : ''}${o.ng ? `<span class="tag">증여 ${o.ng}건</span>` : ''}${o.nl ? `<span class="tag" style="color:var(--loan)">차입 ${o.nl}건</span>` : ''}</div>
+      ${ln}
+      <div class="acts"><button data-open2p="${esc(o.sc)}" data-nm="${esc(o.nm)}">상세 일정</button><button class="pfb" data-code="${esc(o.sc)}" data-nm="${esc(o.nm)}" data-cap="${esc(o.cap || '')}" data-at="">종목설명</button></div>
+    </div>
+    <div class="r">
+      <div class="amt ${filt === 'gift' ? 'g' : ''}">${won(o.v)}</div>
+      ${o.est ? '<span class="kv est">(일부 추정: 거래일 종가 기준)</span>' : ''}
+      ${o.buy && filt !== 'buy' && filt !== 'loan' ? `<span class="kv">매수 <b>${won(o.buy)}</b> · 지분 ${pc(o.bp)}</span>` : filt === 'buy' || filt === 'loan' ? `<span class="kv">매수 지분 <b>${pc(o.bp)}</b></span>` : ''}
+      ${o.gift && filt !== 'gift' && filt !== 'buy' && filt !== 'loan' ? `<span class="kv">증여 <b>${won(o.gift)}</b> · 지분 ${pc(o.gp)}</span>` : filt === 'gift' ? `<span class="kv">증여 지분 <b>${pc(o.gp)}</b></span>` : ''}
+      ${o.loan ? `<span class="kv" style="color:var(--loan)">차입금 <b>${won(o.loan)}</b>${o.buy ? ' · 매수의 ' + Math.round(o.loan / o.buy * 100) + '%' : ''}</span>` : ''}
+      ${o.cap ? `<span class="kv">시총 <b>${won(o.cap)}</b></span>` : ''}
+      <span class="kv">마지막 거래 ${dShort(o.last)}</span>
+    </div>
+  </div>`;
+}
+// 기준: 금액(억) 또는 지분(%)
+const thOf = () => { const v = $('th').value; return !v ? null : v[0] === 'a' ? { a: Number(v.slice(1)) * 1e8 } : { p: Number(v.slice(1)) }; };
 function render() {
   const L = $('list');
+  if ($('per').value !== 'day') return renderPeriod();
   if (!data) { L.innerHTML = ''; return; }
   let items = grouped(data.items);
   if (filt === 'buy') items = items.filter(i => i.buy || (i.kind === 'plan' && i.plan && i.plan.c === 'B'));
   if (filt === 'gift') items = items.filter(i => i.gift || (i.kind === 'plan' && i.plan && i.plan.c === 'G'));
   if (filt === 'plan') items = items.filter(i => i.kind === 'plan' || (i.group && i.group.some(g => g.kind === 'plan')));
+  if (filt === 'loan') items = items.filter(i => i.fund && i.fund.loan);
+  const th = thOf();
+  if (th) items = items.filter(i => {
+    const v = filt === 'buy' ? i.buy : filt === 'gift' ? i.gift : filt === 'loan' ? (i.fund && i.fund.loan) || 0 : i.amount;
+    return th.a ? (v || 0) >= th.a : i.cap ? (v || 0) / i.cap * 100 >= th.p : false;
+  });
   const s = $('sort').value;
   const key = { amt: i => i.amount || 0, ratio: i => i.ratio || 0, ins: i => (i.ins && i.ins.total) || 0, time: i => Number(i.rcept), cap: i => i.cap || 0 }[s];
   items.sort((a, b) => key(b) - key(a));
@@ -491,6 +591,9 @@ $('next').onclick = () => shift(1);
 $('day').onchange = () => load(false);
 $('day').oninput = dayLbl;
 $('sort').onchange = render;
+$('th').onchange = render;
+$('list').addEventListener('click', ev => { const b = ev.target.closest('button[data-open2p]'); if (b) openStock(b.dataset.open2p, b.dataset.nm); });
+$('per').onchange = () => { document.body.classList.toggle('perv', $('per').value !== 'day'); render(); };
 document.querySelectorAll('.chip[data-f]').forEach(b => b.onclick = () => {
   filt = b.dataset.f;
   document.querySelectorAll('.chip[data-f]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));

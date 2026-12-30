@@ -639,7 +639,7 @@ async function openSch(cc, nm) {
     $('schB').innerHTML = `<div class="kv">최근 2년 매수 <b>${won(s.buy)}</b> · 증여 <b>${won(s.gift)}</b>${s.sell ? ` · 매도 <b style="color:#2f6fde">${won(s.sell)}</b>` : ''}${s.cap ? ` · 당일 시총 <b>${won(s.cap)}</b> 대비 <b>${pct((s.buy + s.gift) / s.cap * 100)}</b>` : ''}${s.done < s.all ? ` <span class="est">(공시 ${s.done}/${s.all}건 읽음)</span>` : ''}</div>
       ${s.trN ? `<div class="kv">자사주 취득결정·신탁계약 <b style="color:var(--tr)">${s.trN}건</b>${s.tr ? ' · <b>' + won(s.tr) + '</b>' : ''}</div>` : ''}
       ${planBox(s.plans)}
-      <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="background:#2f6fde"></i>매도(아래로)</span><span><i style="border:1.5px solid var(--gift)"></i>계획(거래 전)</span><span>* 공시일 종가로 추정</span></div>
+      <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="background:var(--loan);border-radius:50%"></i>차입매수</span><span><i style="background:#2f6fde"></i>매도(아래로)</span><span><i style="border:1.5px solid var(--gift)"></i>계획(거래 전)</span><span>* 공시일 종가로 추정</span></div>
       <div class="pxw"><div class="pxh"><span>2년 주가(종가)와 월별 매수·증여·자사주 금액</span><span id="pxlast"></span></div><svg id="pxsvg" role="img" aria-label="2년 주가 그래프와 월별 매수·증여 막대"></svg></div>
       ${s.prices && s.prices.length > 1 ? '' : '<div class="msg">주가를 불러오지 못해 막대만 보여요.</div>'}
       ${s.events.length ? `<table><thead><tr><th>날짜</th><th>누가</th><th>내용</th><th style="text-align:end">금액</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="msg">최근 2년 동안 매수·증여 기록이 없어요.</div>'}
@@ -697,6 +697,12 @@ function drawPx(s) {
       const fmt = v => v >= 1e4 ? (v / 1e4).toFixed(v >= 1e5 ? 0 : 1) + '만' : Math.round(v).toLocaleString('ko-KR');
       g += [lo, (lo + hi) / 2, hi].map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" style="stroke:var(--line)"/><text x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" style="fill:var(--mute);font-size:11px">${fmt(v)}</text>`).join('');
       g += `<path d="${P.map((p, i) => (i ? 'L' : 'M') + X(t(p[0])).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('')}" style="fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round"/>`;
+      // 차입매수: 차입금이 붙은 매수 날짜의 주가 위에 빨간 점(차입금은 취득자금 표에서 그 사람 이름의 줄 것만 붙어 있음)
+      (s.events || []).filter(e => e.c === 'B' && e.loan && e.d && t(e.d) >= ta).forEach(e => {
+        let pv = null; for (const p of P) { if (p[0] <= e.d) pv = p[1]; else break; }
+        if (pv == null) pv = P[0][1];
+        g += `<circle cx="${X(t(e.d)).toFixed(1)}" cy="${Y(pv).toFixed(1)}" r="5" style="fill:var(--loan);stroke:var(--card);stroke-width:1.5"><title>${e.d.slice(2, 4)}.${e.d.slice(4, 6)}.${e.d.slice(6)} 차입매수 ${esc(e.w || '')} ${won(e.amt)} (차입금 ${won(e.loan)})</title></circle>`;
+      });
     }
     // 월별 세로 막대 (매수 아래, 증여 위로 쌓기)
     // 매도는 기준선 아래로 파란 막대. 위·아래가 같은 비율로 보이게 한 눈금을 씁니다.
@@ -860,13 +866,13 @@ async function openStock(sc, nm, pre) {
     <td><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(e.n)}" target="_blank" rel="noopener">${esc(e.d.slice(2, 4) + '.' + e.d.slice(4, 6) + '.' + e.d.slice(6, 8))}</a></td>
     <td>${esc(e.w)}</td>
     <td>${e.c === 'R' ? ratioTxt(e) : `<b style="${KIND[e.c][1]}">${KIND[e.c][0]}</b> ${e.q ? sh(e.q) : ''}${e.x > 1 ? ` <span class="sub">(${sh(e.u)}×${e.x}건)</span>` : ''}`}${e.p ? '<br><span class="sub">@' + Math.round(e.p).toLocaleString('ko-KR') + '</span>' : ''}<br><span class="sub">${esc(e.src)}</span></td>
-    <td class="n">${e.c === 'R' ? '' : won(e.amt)}${e.est ? '<span class="est">*</span>' : ''}${e.loan ? `<br><span class="lo">(차입금 ${won(e.loan)})</span>${e.lenders && e.lenders.length ? '<br><span class="sub">' + esc(e.lenders.join(', ')) + '</span>' : ''}` : ''}</td></tr>`).join('');
+    <td class="n">${e.c === 'R' ? '' : won(e.amt)}${e.est ? '<span class="est">*</span>' : ''}${e.loan ? `<br><span class="lo">(차입금 ${won(e.loan)})</span>${e.loanT && e.loanT > e.loan ? `<br><span class="sub">이 사람 차입 ${won(e.loanT)}을 매수 금액대로 나눈 몫</span>` : ''}${e.lenders && e.lenders.length ? '<br><span class="sub">' + esc(e.lenders.join(', ')) + '</span>' : ''}` : ''}</td></tr>`).join('');
   const wait = !s.ready ? `<div class="kv est" style="font-size:14px;margin:4px 0 8px"><b>내부자 공시를 아직 다 읽지 못한 종목이에요${s.all ? ` (${s.done}/${s.all}건 읽음)` : ''}.</b> 지금 보이는 막대와 표는 일부이고, 매수·매도·증여가 없다는 뜻이 아니에요. 시가총액이 큰 종목부터 차례로 채우는 중이에요.${sIdx && sIdx.total ? ` (현재 ${sIdx.ready}/${sIdx.total}종목 완료)` : ''}</div>` : '';
   $('schB').innerHTML = `<div class="kv" style="display:flex;gap:6px;flex-wrap:wrap"><button data-pfsc="${esc(sc)}" data-nm="${esc(nm)}">종목설명 보기</button></div>${s.ready ? `<div class="kv">${s.mkt ? esc(s.mkt) + ' · ' : ''}최근 3년 매수 <b>${won(s.buy)}</b> · 매도 <b>${won(s.sell)}</b> · 증여 <b>${won(s.gift)}</b>${s.loan ? ` · <span class="lo">차입금 매수 ${won(s.loan)}</span>` : ''}</div>` : ''}
     ${wait}
     ${s.trN ? `<div class="kv">자사주 취득결정·신탁계약 <b style="color:var(--tr)">${s.trN}건</b>${s.tr ? ' · <b>' + won(s.tr) + '</b>' : ''}</div>` : ''}
     ${planBox(s.plans = (s.plans || []).filter(p => !p.done))}
-    <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:#2f6fde"></i>매도</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span>* 공시일 종가로 추정</span></div>
+    <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:#2f6fde"></i>매도</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="background:var(--loan);border-radius:50%"></i>차입매수</span><span>* 공시일 종가로 추정</span></div>
     <div class="pxw"><div class="pxh"><span>3년 주가(종가)와 월별 내부자 거래 금액</span><span id="pxlast"></span></div><svg id="pxsvg" role="img" aria-label="3년 주가 그래프와 월별 매수·매도·증여 막대"></svg></div>
     ${s.prices && s.prices.length > 1 ? '' : '<div class="msg">주가를 아직 받지 못해 막대만 보여요.</div>'}
     ${s.events.length ? `<table><thead><tr><th>날짜</th><th>누가</th><th>내용</th><th style="text-align:end">금액</th></tr></thead><tbody>${rows}</tbody></table>` : `<div class="msg">${s.ready ? '최근 3년 동안 내부자 매수·매도·증여 기록이 없어요.' : ''}</div>`}
@@ -1196,7 +1202,7 @@ async function openTimeline(picks, word) {
   const dmin = rows.reduce((m, r) => r.all.reduce((x, e) => (e.d < x ? e.d : x), m), ymd);
   tlData = { rows, t, ymd, dmin };
   const iso = d => d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6, 8);
-  $('schB').innerHTML = `${sqBox('')}<div class="kv" id="tlwin" style="margin:6px 0"></div><div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="border:1.5px solid var(--gift)"></i>계획</span><span>막대 높이는 금액 크기</span></div>
+  $('schB').innerHTML = `${sqBox('')}<div class="kv" id="tlwin" style="margin:6px 0"></div><div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="background:var(--loan);border-radius:50%"></i>차입매수</span><span><i style="border:1.5px solid var(--gift)"></i>계획</span><span>막대 높이는 금액 크기</span></div>
     <svg id="tlsvg" style="touch-action:pan-y" role="img" aria-label="종목별 내부자 거래 타임라인"></svg>
     <div class="msg">담은 종목은 이 휴대폰에 저장돼요. 섹터검색 칸을 비우고 검색을 누르면 이 타임라인을 다시 열어요. 위쪽 초록 띠(1년)를 옆으로 끌면 그 1년 동안의 합계와 고강도를 다시 계산해요. 막대를 누르면 내용이 아래에 떠요. 누른 날짜에 세로선이 그어져 다른 종목과 겹치는지 볼 수 있어요. 기관 보유비율 변화와 매도는 넣지 않았어요.</div>
     <div id="tlpop"></div>`;

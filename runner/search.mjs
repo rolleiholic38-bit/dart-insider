@@ -416,21 +416,32 @@ export function buildOut(ctx, x, today) {
   const ev = co && co.rows ? ctx.events_(rows, docs, ctx.priceFn_(px, last), true, true) : { list: [], buy: 0, sell: 0, gift: 0, done: 0, all: 0 };
   // 차입금: 취득자금 표에서 그 매수자 이름의 줄에 적힌 차입금만 붙입니다(ctx.loanOf_).
   // 표에 사람 구분이 없는 예전 해석이면 그 공시에서 매수한 사람이 한 명일 때만 붙입니다. 같은 공시를 다시 써도 한 번만.
-  const used = {};
+  // 한 보고서의 그 사람 차입금은 그 보고서에 나온 그 사람의 매수들에 금액 비율로 나눠 붙입니다(엠게임 솜스튜디오: 19.3억을 여러 번 산 매수에 나눔).
+  // 매수 한 건은 차입금이 적힌 첫 보고서 하나에서만 몫을 받습니다. 합계(loan)는 매수마다 붙은 몫을 더한 값입니다.
   let loan = 0;
   const buyersOf = n => { const d = co.docs[n]; const s = []; ((d && d.l) || []).forEach(l => { if (l.c === 'B' && l.w && !s.includes(l.w)) s.push(l.w); }); return s; };
-  ev.list.slice().sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)).forEach(e => {
+  const grp = {};
+  ev.list.forEach(e => {
     if (e.c !== 'B') return;
     for (const n of (e.ns || [e.n])) {
       const d = co.docs[n];
       if (!d || !d.f || !d.f.loan) continue;
       const f = ctx.loanOf_(d.f, e.w, buyersOf(n));
+      if (!f) continue;
       const uk = n + '|' + ctx.personKey_(e.w);
-      if (f && !used[uk]) {
-        used[uk] = 1; e.loan = f.loan; e.fund = f.total || null; e.lenders = (f.lenders || []).slice(0, 3); loan += f.loan;
-        break;
-      }
+      (grp[uk] = grp[uk] || { f, es: [] }).es.push(e);
+      break;
     }
+  });
+  Object.values(grp).forEach(({ f, es }) => {
+    const tot = es.reduce((x, e) => x + (e.amt || 0), 0);
+    let left = f.loan;
+    es.forEach((e, i) => {
+      const part = i === es.length - 1 ? left : Math.round(tot > 0 ? f.loan * (e.amt || 0) / tot : f.loan / es.length);
+      left -= part;
+      if (part <= 0) return;
+      e.loan = part; e.loanT = f.loan; e.fund = f.total || null; e.lenders = (f.lenders || []).slice(0, 3); loan += part;
+    });
   });
   ev.list.forEach(e => { delete e.ns; });
   // 자사주 취득결정·신탁계약 (노란색)
@@ -525,6 +536,7 @@ export function exportSearch(site) {
           if (!e.loan) return; tagged++;
           const d = co2.docs[e.n]; const per = d && d.f && d.f.per;
           if (per && !per.some(p => p.loan && (pk(p.w).includes(pk(e.w)) || pk(e.w).includes(pk(p.w))))) { bad++; if (bad <= 5) console.log('[차입금 점검] 사람 불일치', sc, e.d, e.w, e.n); }
+          if (/^(엠게임|카카오게임즈|에이엘티)$/.test((stocks[sc] || [])[0] || '')) console.log('[차입금 예시]', (stocks[sc] || [])[0], e.d, e.w, Math.round(e.amt || 0), '차입', e.loan, '/', e.loanT || e.loan, e.n);
         });
       }
       console.log('[차입금 점검] 차입금 붙은 매수', tagged, '건 · 사람 불일치', bad, '건');

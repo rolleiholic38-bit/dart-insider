@@ -572,7 +572,7 @@ export function exportSearch(site) {
         const co2 = rj(path.join(CO, o.cc + '.json'), null); if (!co2) continue; co2s[o.cc] = co2;
         // 같은 거래 두 번 점검: 묶지 못하고 남은 짝(수량 같고 7일 안, 다른 공시)
         if (DBG.includes(sc)) dupPairs(o.events || []).slice(0, 6).forEach(([a, b]) => [a, b].forEach(e => { const d = co2.docs[e.n]; const r = (co2.rows || []).find(r => r.n === e.n); console.log('[중복 추적]', sc, e.c, e.d, e.w, e.q, e.n, 'row', JSON.stringify(r || null), 'doc', JSON.stringify(d ? { t: d.t, v: d.v, l: (d.l || []).slice(0, 8) } : null).slice(0, 500)); }));
-        dupPairs(o.events || []).forEach(([a, b]) => { dup++; if (dup <= 10) console.log('[중복 의심]', (stocks[sc] || [])[0] || sc, a.c, a.d, a.w, a.q, a.src, a.n, '↔', b.d, b.w, b.q, b.src, b.n); });
+        dupPairs(o.events || []).forEach(([a, b]) => { dup++; if (dup <= 25) console.log('[중복 의심]', (stocks[sc] || [])[0] || sc, a.c, a.d, a.w, a.q, a.src, a.n, '↔', b.d, b.w, b.q, b.src, b.n); });
         (o.events || []).forEach(e => {
           if (e.pbad) { pbad++; if (pbad <= 8) console.log('[단가 점검] 종가와 60배 넘게 다름', (stocks[sc] || [])[0], e.d, e.w, '원문 단가', e.pbad, e.n); }
           if (!e.loan) return; tagged++;

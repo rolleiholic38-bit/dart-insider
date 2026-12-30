@@ -613,13 +613,14 @@ function events_(rows, docs, price, withSell, instRatio) {
   // 단가가 적힌 쪽, 그다음 이른 날짜를 남깁니다.
   [buys, sells].forEach(function (pool) {
     var by = {};
-    Object.keys(pool).forEach(function (k) { var e = pool[k].e, g = String(e.q); (by[g] = by[g] || []).push(k); }); // 이름은 아래 nameNear_로(오타 한 글자: 선앤엘/선앨엘)
+    // 묶는 기준은 그날 그 사람의 수량 합계(한 공시는 1,000주 두 줄, 다른 공시는 2,000주 한 줄로 적어도 같은 거래: 현대건설 윤영준). 이름은 아래 nameNear_로(오타 한 글자: 선앤엘/선앨엘)
+    Object.keys(pool).forEach(function (k) { var e = pool[k].e, g = String(pool[k].c * e.q); (by[g] = by[g] || []).push(k); });
     Object.keys(by).forEach(function (g) {
       var ks = by[g]; if (ks.length < 2) return;
       ks.sort(function (a, b) { var x = pool[a].e, y = pool[b].e; return (y.p ? 1 : 0) - (x.p ? 1 : 0) || (x.d < y.d ? -1 : 1); });
       var kept = [];
       ks.forEach(function (k) {
-        var e = pool[k].e, dup = kept.some(function (j) { var f = pool[j].e; return f.n !== e.n && nameNear_(f.w, e.w) && (f.src !== e.src || !(f.p && e.p && Math.abs(f.p - e.p) > f.p * 0.01)) && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= (f.src === '최대주주변경' || e.src === '최대주주변경' ? 30 : 7) && pool[j].c >= pool[k].c; });
+        var e = pool[k].e, dup = kept.some(function (j) { var f = pool[j].e; return f.n !== e.n && nameNear_(f.w, e.w) && (f.src !== e.src || !(f.p && e.p && Math.abs(f.p - e.p) > f.p * 0.01)) && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= (f.src === '최대주주변경' || e.src === '최대주주변경' ? 30 : 7); });
         if (dup) { // 지우는 쪽 공시도 남기는 거래의 출처로 둡니다(그 공시의 취득자금·차입금을 이 거래에 맞출 수 있게: 우림피티에스 한민주)
           var j0 = kept.filter(function (j) { var f = pool[j].e; return f.n !== e.n && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7; })[0];
           if (j0 && withSell) { var ns0 = pool[j0].ns || (pool[j0].ns = [pool[j0].e.n]); (pool[k].ns || [e.n]).forEach(function (x) { if (ns0.indexOf(x) < 0) ns0.push(x); }); }
@@ -682,9 +683,11 @@ function events_(rows, docs, price, withSell, instRatio) {
     var kept = [];
     ks.forEach(function (k) {
       var g = gifts[k], e = g.e;
-      var j = kept.filter(function (j) { var h = gifts[j], f = h.e; return f.n !== e.n && f.q === e.q && f.d !== e.d && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7 && same(h.give, g.give) && same(h.take, g.take); })[0];
+      // 수량은 합계로 비교합니다(한 공시는 79.97만주 두 줄, 다른 공시는 159.94만주 한 줄: 삼천당제약 윤대인)
+      var tot = function (x) { return Math.max(x.ci, x.co) * x.e.q; };
+      var j = kept.filter(function (j) { var h = gifts[j], f = h.e; return f.n !== e.n && tot(h) === tot(g) && (f.d !== e.d || f.q !== e.q) && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7 && same(h.give, g.give) && same(h.take, g.take); })[0];
       if (j) {
-        var h = gifts[j]; h.ci = Math.max(h.ci, g.ci); h.co = Math.max(h.co, g.co); if (!h.give) h.give = g.give; if (!h.take) h.take = g.take; if (!h.e.p && e.p) h.e.p = e.p;
+        var h = gifts[j]; if (h.e.q === e.q) { h.ci = Math.max(h.ci, g.ci); h.co = Math.max(h.co, g.co); } if (!h.give) h.give = g.give; if (!h.take) h.take = g.take; if (!h.e.p && e.p) h.e.p = e.p;
         delete gifts[k];
       } else kept.push(k);
     });
@@ -1332,7 +1335,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 26; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 27; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

@@ -609,6 +609,7 @@ function events_(rows, docs, price, withSell, instRatio) {
   });
   // 같은 사람·같은 수량의 매수(매도)가 다른 공시에 며칠 차이로 또 실리면(대량보유 9/28, 최대주주변동 9/30, 체결일·결제일 차이 등) 한 번만.
   // 같은 종류 보고서끼리도(소유보고 11/20·11/26 정정) 묶되, 둘 다 단가가 있고 서로 다르면 다른 거래로 봅니다.
+  // 최대주주변경 공시는 변경일을 적어 실제 거래일과 열흘 넘게 차이 나므로 30일 안까지(드림인사이트 케이 바이오테크 조합 11/20 ↔ 12/01).
   // 단가가 적힌 쪽, 그다음 이른 날짜를 남깁니다.
   [buys, sells].forEach(function (pool) {
     var by = {};
@@ -618,13 +619,30 @@ function events_(rows, docs, price, withSell, instRatio) {
       ks.sort(function (a, b) { var x = pool[a].e, y = pool[b].e; return (y.p ? 1 : 0) - (x.p ? 1 : 0) || (x.d < y.d ? -1 : 1); });
       var kept = [];
       ks.forEach(function (k) {
-        var e = pool[k].e, dup = kept.some(function (j) { var f = pool[j].e; return f.n !== e.n && (f.src !== e.src || !(f.p && e.p && Math.abs(f.p - e.p) > f.p * 0.01)) && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7 && pool[j].c >= pool[k].c; });
+        var e = pool[k].e, dup = kept.some(function (j) { var f = pool[j].e; return f.n !== e.n && (f.src !== e.src || !(f.p && e.p && Math.abs(f.p - e.p) > f.p * 0.01)) && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= (f.src === '최대주주변경' || e.src === '최대주주변경' ? 30 : 7) && pool[j].c >= pool[k].c; });
         if (dup) { // 지우는 쪽 공시도 남기는 거래의 출처로 둡니다(그 공시의 취득자금·차입금을 이 거래에 맞출 수 있게: 우림피티에스 한민주)
           var j0 = kept.filter(function (j) { var f = pool[j].e; return f.n !== e.n && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7; })[0];
           if (j0 && withSell) { var ns0 = pool[j0].ns || (pool[j0].ns = [pool[j0].e.n]); (pool[k].ns || [e.n]).forEach(function (x) { if (ns0.indexOf(x) < 0) ns0.push(x); }); }
           delete pool[k];
         } else kept.push(k);
       });
+    });
+  });
+  // 이름이 달라도(회사 이름 변경 등: 애드바이오텍 → 바이오비쥬) 같은 수량(1만주 이상)을 45일 안에 산 공시 둘이
+  // 거래 뒤 보유비율이나 단가까지 똑같으면 같은 주식 덩어리의 같은 거래로 봅니다. 단가 있는 쪽, 그다음 이른 쪽을 남깁니다.
+  [buys, sells].forEach(function (pool) {
+    var ks = Object.keys(pool).filter(function (k) { var e = pool[k].e; return e && e.q >= 10000; });
+    ks.sort(function (a, b) { var x = pool[a].e, y = pool[b].e; return (y.p ? 1 : 0) - (x.p ? 1 : 0) || (x.d < y.d ? -1 : 1); });
+    var kept = [];
+    ks.forEach(function (k) {
+      var e = pool[k].e;
+      // 보유비율이 같거나, 둘 다 단가가 적혀 있고 같으면(0.5% 안, 날짜는 3일 이상 차이: 같은 날 두 사람이 똑같이 산 군집매수는 따로) 같은 덩어리
+      var j = kept.filter(function (j) { var f = pool[j].e, dd = Math.abs(dayNum_(f.d) - dayNum_(e.d)); if (f.n === e.n || f.q !== e.q || dd > 45) return false;
+        return (f.ra != null && e.ra != null && Math.abs(f.ra - e.ra) < 0.005) || (f.p && e.p && Math.abs(f.p - e.p) <= f.p * 0.005 && dd >= 3); })[0];
+      if (j) {
+        if (withSell) { var ns0 = pool[j].ns || (pool[j].ns = [pool[j].e.n]); (pool[k].ns || [e.n]).forEach(function (x) { if (ns0.indexOf(x) < 0) ns0.push(x); }); }
+        delete pool[k];
+      } else kept.push(k);
     });
   });
   // 한 공시에 합계 한 줄로 적힌 거래(최대주주변동 "삼익HDS 매도 80.4만주")를 다른 공시가 여러 줄로 나눠 적었으면(대량보유 48만+32만),
@@ -646,23 +664,6 @@ function events_(rows, docs, price, withSell, instRatio) {
       var keep = pool[others[0]];
       if (withSell) { var ns0 = keep.ns || (keep.ns = [keep.e.n]); (b.ns || [e.n]).forEach(function (x) { if (ns0.indexOf(x) < 0) ns0.push(x); }); }
       delete pool[k];
-    });
-  });
-  // 이름이 달라도(회사 이름 변경 등: 애드바이오텍 → 바이오비쥬) 같은 수량(1만주 이상)을 45일 안에 산 공시 둘이
-  // 거래 뒤 보유비율이나 단가까지 똑같으면 같은 주식 덩어리의 같은 거래로 봅니다. 단가 있는 쪽, 그다음 이른 쪽을 남깁니다.
-  [buys, sells].forEach(function (pool) {
-    var ks = Object.keys(pool).filter(function (k) { var e = pool[k].e; return e && e.q >= 10000; });
-    ks.sort(function (a, b) { var x = pool[a].e, y = pool[b].e; return (y.p ? 1 : 0) - (x.p ? 1 : 0) || (x.d < y.d ? -1 : 1); });
-    var kept = [];
-    ks.forEach(function (k) {
-      var e = pool[k].e;
-      // 보유비율이 같거나, 둘 다 단가가 적혀 있고 같으면(0.5% 안, 날짜는 3일 이상 차이: 같은 날 두 사람이 똑같이 산 군집매수는 따로) 같은 덩어리
-      var j = kept.filter(function (j) { var f = pool[j].e, dd = Math.abs(dayNum_(f.d) - dayNum_(e.d)); if (f.n === e.n || f.q !== e.q || dd > 45) return false;
-        return (f.ra != null && e.ra != null && Math.abs(f.ra - e.ra) < 0.005) || (f.p && e.p && Math.abs(f.p - e.p) <= f.p * 0.005 && dd >= 3); })[0];
-      if (j) {
-        if (withSell) { var ns0 = pool[j].ns || (pool[j].ns = [pool[j].e.n]); (pool[k].ns || [e.n]).forEach(function (x) { if (ns0.indexOf(x) < 0) ns0.push(x); }); }
-        delete pool[k];
-      } else kept.push(k);
     });
   });
   // 최대주주변동처럼 이름 없이 적힌 줄은, 다른 공시에 같은 수량·가까운 날짜로 이름이 적힌 거래가 있으면 그 거래의 반복으로 봅니다.
@@ -1317,7 +1318,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 23; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 24; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

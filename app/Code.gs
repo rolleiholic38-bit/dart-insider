@@ -414,7 +414,7 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
     (d.l || []).forEach(function (l) {
       if (l.c === 'S' || (l.c === 'B' && NOTBUY_RE.test(l.r || ''))) return; // 카드에는 매수·증여 줄만
       var lp = l.p, cl = pAt.strict(l.d || ymd);
-      if (lp && cl && (lp > cl * 60 || lp * 60 < cl)) lp = null; // 단가 점검(그날 종가와 60배 넘게 다르면 종가로: 두 줄이 붙은 단가는 수천 배)
+      if (lp && cl && (lp > cl * 60 || lp * 60 < cl || (lp === Math.abs(l.q) && (lp > cl * 3 || lp * 3 < cl)))) lp = null; // 단가 점검(그날 종가와 60배 넘게 다르면 종가로: 두 줄이 붙은 단가는 수천 배)
       var p = lp || pDay;
       lines.push({ r: l.r, d: l.d, w: l.w || '', q: l.q, p: lp, amt: p ? Math.abs(l.q) * p : null });
     });

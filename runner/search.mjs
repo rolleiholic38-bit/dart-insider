@@ -58,6 +58,8 @@ export function searchStep(ctx, deadline) {
     meta.trDone = meta.trDone || {};
     meta.r1Done = meta.r1Done || {};
     meta.list.forEach(x => { if (meta.built[x[1]] && (!meta.trDone[x[1]] || !meta.r1Done[x[1]])) push(x[1]); }); // 자사주 목록·선택권 행사 구분이 없는 예전 완료 종목
+    meta.fpDone = meta.fpDone || {};
+    meta.list.forEach(x => { if (meta.built[x[1]] && !meta.fpDone[x[1]]) push(x[1]); }); // 차입금 표를 사람별로 다시 읽을 완료 종목
     meta.plDone = meta.plDone || {};
     if (meta.plV !== ctx.PV_PLAN) { meta.plDone = {}; meta.plV = ctx.PV_PLAN; } // 거래계획 해석이 바뀌면 다시 읽기
     ['126730', '071050'].forEach(sc => { const x = meta.list.find(y => y[0] === sc); if (x && !meta.plDone[x[1]]) push(x[1]); }); // 사용자가 물어본 종목 먼저
@@ -71,7 +73,7 @@ export function searchStep(ctx, deadline) {
       const res = buildCompany(ctx, meta, x, today, () => left() > 45000 && quotaOk());
       stat.docs += res.read;
       if (res.touched) changed.add(x[0]);
-      if (res.full) { if (!meta.built[cc]) stat.built++; meta.built[cc] = 1; meta.r1Done = meta.r1Done || {}; meta.r1Done[cc] = 1; if (res.plFull) meta.plDone[cc] = 1; delete meta.dirty[cc]; }
+      if (res.full) { if (!meta.built[cc]) stat.built++; meta.built[cc] = 1; meta.r1Done = meta.r1Done || {}; meta.r1Done[cc] = 1; meta.fpDone = meta.fpDone || {}; meta.fpDone[cc] = 1; if (res.plFull) meta.plDone[cc] = 1; delete meta.dirty[cc]; }
       save();
     }
   } catch (e) {
@@ -347,7 +349,7 @@ function buildCompany(ctx, meta, x, today, ok) {
   co.trd = co.trd || {};
   const planFrom = ctx.ymdShift_(today, -731); // 거래계획은 타임라인(2년)에 끝난 것도 보이도록 2년치 읽습니다
   // 기관 대량보유보고서는 보유비율을 담은 해석(rv)이 있어야 합니다
-  const needBig = r => { const d = co.docs[r.n]; return d && !d.err && ((r.k === 'big' && ctx.isInst_(r.f) && !d.rv) || (!d.r1 && (d.l || []).some(l => l.c === 'B'))); }; // 예전 해석 중 다시 볼 것
+  const needBig = r => { const d = co.docs[r.n]; return d && !d.err && ((r.k === 'big' && ctx.isInst_(r.f) && !d.rv) || (!d.r1 && (d.l || []).some(l => l.c === 'B')) || (d.f && d.f.loan && !d.f.per && new Set((d.l || []).filter(l => l.c === 'B').map(l => l.w)).size > 1)); }; // 차입금 표를 사람별로 다시 읽을 것 // 예전 해석 중 다시 볼 것
   const needPl = r => { const d = co.docs[r.n]; return r.k === 'plan' && d && !d.err && d.pv !== ctx.PV_PLAN; }; // 예전 방식으로 읽은 거래계획
   const need = co.rows.filter(r => (r.k !== 'plan' ? r.d >= since : r.d >= planFrom) && (needD(co.docs[r.n]) || needBig(r) || needPl(r)));
   // 오늘 목록 쪽에서 이미 읽은 원문은 다시 받지 않습니다(매도 줄까지 담긴 해석일 때만).
@@ -412,15 +414,20 @@ export function buildOut(ctx, x, today) {
   const docs = { get: k => (co && ctx.fixDoc_(k.slice(2), co.docs[k.slice(2)])) || null }; // 사용자가 고른 값은 읽을 때 덮어씀
   const last = px.length ? px[px.length - 1][1] : null;
   const ev = co && co.rows ? ctx.events_(rows, docs, ctx.priceFn_(px, last), true, true) : { list: [], buy: 0, sell: 0, gift: 0, done: 0, all: 0 };
-  // 차입금: 취득자금 조성내역이 있는 공시마다, 그 공시에 나온 첫 매수 한 건에 붙입니다.
+  // 차입금: 취득자금 표에서 그 매수자 이름의 줄에 적힌 차입금만 붙입니다(ctx.loanOf_).
+  // 표에 사람 구분이 없는 예전 해석이면 그 공시에서 매수한 사람이 한 명일 때만 붙입니다. 같은 공시를 다시 써도 한 번만.
   const used = {};
   let loan = 0;
+  const buyersOf = n => { const d = co.docs[n]; const s = []; ((d && d.l) || []).forEach(l => { if (l.c === 'B' && l.w && !s.includes(l.w)) s.push(l.w); }); return s; };
   ev.list.slice().sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)).forEach(e => {
     if (e.c !== 'B') return;
     for (const n of (e.ns || [e.n])) {
       const d = co.docs[n];
-      if (d && d.f && d.f.loan && !used[n]) {
-        used[n] = 1; e.loan = d.f.loan; e.fund = d.f.total || null; e.lenders = (d.f.lenders || []).slice(0, 3); loan += d.f.loan;
+      if (!d || !d.f || !d.f.loan) continue;
+      const f = ctx.loanOf_(d.f, e.w, buyersOf(n));
+      const uk = n + '|' + ctx.personKey_(e.w);
+      if (f && !used[uk]) {
+        used[uk] = 1; e.loan = f.loan; e.fund = f.total || null; e.lenders = (f.lenders || []).slice(0, 3); loan += f.loan;
         break;
       }
     }
@@ -508,6 +515,20 @@ export function exportSearch(site) {
       if (k) stocks[sc] = [o.corp, o.mkt || '', shares, cap, o.ready ? 1 : 0, o.cc || ''];
     }
     if (today) { const d = new Date(Date.UTC(+today.slice(0, 4), +today.slice(4, 6) - 1, +today.slice(6, 8)) - 731 * 86400000); from = d.toISOString().slice(0, 10).replace(/-/g, ''); }
+    // 차입금 점검: 차입금이 붙은 매수는 그 사람 이름이 취득자금 표(per)에 차입금과 함께 있어야 합니다.
+    try {
+      let tagged = 0, bad = 0; const pk = x => String(x || '').replace(/\s+/g, '').replace(/주식회사|\(주\)|㈜/g, '').toLowerCase();
+      for (const sc of have) {
+        const o = rj(path.join(OUT, sc + '.json'), null); if (!o || !o.cc) continue;
+        const co2 = rj(path.join(CO, o.cc + '.json'), null); if (!co2) continue;
+        (o.events || []).forEach(e => {
+          if (!e.loan) return; tagged++;
+          const d = co2.docs[e.n]; const per = d && d.f && d.f.per;
+          if (per && !per.some(p => p.loan && (pk(p.w).includes(pk(e.w)) || pk(e.w).includes(pk(p.w))))) { bad++; if (bad <= 5) console.log('[차입금 점검] 사람 불일치', sc, e.d, e.w, e.n); }
+        });
+      }
+      console.log('[차입금 점검] 차입금 붙은 매수', tagged, '건 · 사람 불일치', bad, '건');
+    } catch (e) { console.log('[차입금 점검] 오류', e.message); }
     wj(path.join(dst, 'period.json'), { ymd: today, from, ready: list.filter(x => x[3]).length, total: metaL.length, stocks, ev });
     console.log('[기간 보기] 종목', Object.keys(stocks).length, '거래', ev.length, '크기', Math.round(readFileSync(path.join(dst, 'period.json')).length / 1024) + 'KB');
   } catch (e) { console.log('[기간 보기] 오류', e.message); }

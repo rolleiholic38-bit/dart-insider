@@ -620,13 +620,13 @@ function events_(rows, docs, price, withSell, instRatio) {
     });
   });
   // 한 공시에 합계 한 줄로 적힌 거래(최대주주변동 "삼익HDS 매도 80.4만주")를 다른 공시가 여러 줄로 나눠 적었으면(대량보유 48만+32만),
-  // 같은 사람·같은 방향·3일 안의 다른 공시 줄 수량 합이 그 한 줄과 같으면(2% 이내) 같은 거래로 보고, 단가 없는 쪽을 지웁니다(삼익THK 26.11.12).
+  // 같은 사람·같은 방향·7일 안의 다른 공시 줄 수량 합이 그 한 줄과 같으면(2% 이내) 같은 거래로 보고, 단가 없는 쪽을 지웁니다(삼익THK 26.11.12).
   [buys, sells].forEach(function (pool) {
     var ks = Object.keys(pool);
     ks.forEach(function (k) {
       var b = pool[k], e = b && b.e; if (!e) return;
       var me = personKey_(e.w), q = b.c * e.q;
-      var others = ks.filter(function (j) { var f = pool[j] && pool[j].e; return f && j !== k && f.n !== e.n && personKey_(f.w) === me && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 3; });
+      var others = ks.filter(function (j) { var f = pool[j] && pool[j].e; return f && j !== k && f.n !== e.n && personKey_(f.w) === me && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7; });
       if (others.length < 2) return; // 1:1은 위에서 이미 처리
       var sum = others.reduce(function (s, j) { return s + pool[j].c * pool[j].e.q; }, 0);
       if (Math.abs(sum - q) > q * 0.02) return;
@@ -1249,7 +1249,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 21; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 22; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

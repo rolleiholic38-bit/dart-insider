@@ -767,9 +767,13 @@ function closeOn_(px, ymd) {
 function priceFn_(px, fallback) { var f = function (d) { return closeOn_(px, d) || fallback; }; f.strict = function (d) { return closeOn_(px, d); }; return f; } // strict: 그날까지의 실제 종가만(상장 전이면 없음)
 
 // 같은 사람으로 볼 이름: (주)·주식회사·띄어쓰기 무시하고 같거나, 세 글자 이상에서 한 글자만 다름(공시 오타: 성창기업지주 (주)선앤엘/(주)선앨엘)
+// 영문 약자를 한글 읽기로(LS전선 = 엘에스전선(주), DB = (주)DB Inc.): 회사 이름 비교에만 씁니다.
+var ABC_ = { a: '에이', b: '비', c: '씨', d: '디', e: '이', f: '에프', g: '지', h: '에이치', i: '아이', j: '제이', k: '케이', l: '엘', m: '엠', n: '엔', o: '오', p: '피', q: '큐', r: '알', s: '에스', t: '티', u: '유', v: '브이', w: '더블유', x: '엑스', y: '와이', z: '지' };
+function nameKo_(s) { return personKey_(s).replace(/(inc|corp|co|ltd|limited|corporation|holdings?)\.?/g, '').replace(/[.,&]/g, '').replace(/[a-z]/g, function (c) { return ABC_[c]; }); }
 function nameNear_(a, b) {
   var x = personKey_(a), y = personKey_(b);
   if (x === y) return true;
+  if (x && y && /[a-z]/.test(x + y) && nameKo_(a) === nameKo_(b)) return true;
   // 사람 이름(세 글자: 이학영/이학주)은 한 글자 차이도 다른 사람일 수 있어, 회사·조합 이름이거나 다섯 글자 이상일 때만 오타로 봅니다.
   var corp = /주식회사|\(주\)|㈜|조합|펀드|유한/;
   if (!x || !y || /이름확인필요/.test(x + y) || x.length !== y.length || x.length < 3 || (x.length < 5 && !(corp.test(a) && corp.test(b)))) return false;
@@ -1328,7 +1332,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 25; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 26; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

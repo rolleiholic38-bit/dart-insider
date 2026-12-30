@@ -372,7 +372,12 @@ if (process.argv[2] && existsSync(process.argv[2])) {
   ok('중복 점검: 다른 사람 소량 같은 수량은 의심 안 함', C.dupSuspects_(ev.list).length === 0, C.dupSuspects_(ev.list).length);
 }
 {
-  ok('이름 한 글자 차이: 사람 이름은 다른 사람(이학영/이학주)', C.nameNear_('이학영', '이학주') === false && C.nameNear_('(주)선앤엘', '(주)선앨엘') === true && C.nameNear_('서룡전자(주)', '서룡전자') === true);
+  ok('이름 한 글자 차이: 사람 이름은 다른 사람(이학영/이학주)', C.nameNear_('LS전선', '엘에스전선(주)') === true && C.nameNear_('DB', '(주)DB Inc.') === true && C.nameNear_('이학영', '이학주') === false && C.nameNear_('(주)선앤엘', '(주)선앨엘') === true && C.nameNear_('서룡전자(주)', '서룡전자') === true);
+}
+{ // 가온전선: 소유보고 "LS전선" 03/12 ↔ 대량보유 "엘에스전선(주)" 03/10 같은 59,000주 → 카드 하나
+  const mk = (kind, flr, w, d, p) => ({ cc: '6', corp: '가온전선', flr, kind, lines: [{ r: '장내매수(+)', d, q: 59000, p, amt: 59000 * 30000, w }], cap: 1e12, rcept: kind });
+  const g = F.grouped([mk('own', 'LS전선', '', '20250312', 30000), mk('big', 'LS전선', '엘에스전선(주)', '20250310', 30000)]);
+  ok('가온전선 카드: LS전선·엘에스전선 한 건', g.length === 1 && g[0].buy === 59000 * 30000, g.map(x => x.buy));
 }
 console.log(`회귀 테스트 ${pass}개 통과, ${fail}개 실패`);
 if (fail) process.exit(1);

@@ -500,7 +500,9 @@ export function buildOut(ctx, x, today) {
 // 매일 점검용(app/Code.gs dupSuspects_와 같은 규칙): 묶지 못하고 남은 '같은 거래 두 번' 의심 짝
 const dayN = d => Date.UTC(+String(d).slice(0, 4), +String(d).slice(4, 6) - 1, +String(d).slice(6, 8)) / 864e5;
 const pkey = w => String(w || '').replace(/\s+/g, '').replace(/주식회사|\(주\)|㈜/g, '').toLowerCase();
-const near = (a, b) => { const x = pkey(a), y = pkey(b); if (x === y) return true; const corp = /주식회사|\(주\)|㈜|조합|펀드|유한/; if (!x || !y || x.length !== y.length || x.length < 3 || (x.length < 5 && !(corp.test(a) && corp.test(b)))) return false; let d = 0; for (let i = 0; i < x.length; i++) if (x[i] !== y[i] && ++d > 1) return false; return true; };
+const ABC = { a: '에이', b: '비', c: '씨', d: '디', e: '이', f: '에프', g: '지', h: '에이치', i: '아이', j: '제이', k: '케이', l: '엘', m: '엠', n: '엔', o: '오', p: '피', q: '큐', r: '알', s: '에스', t: '티', u: '유', v: '브이', w: '더블유', x: '엑스', y: '와이', z: '지' };
+const ko = s => pkey(s).replace(/(inc|corp|co|ltd|limited|corporation|holdings?)\.?/g, '').replace(/[.,&]/g, '').replace(/[a-z]/g, c => ABC[c]);
+const near = (a, b) => { const x = pkey(a), y = pkey(b); if (x === y) return true; if (x && y && /[a-z]/.test(x + y) && ko(a) === ko(b)) return true; const corp = /주식회사|\(주\)|㈜|조합|펀드|유한/; if (!x || !y || x.length !== y.length || x.length < 3 || (x.length < 5 && !(corp.test(a) && corp.test(b)))) return false; let d = 0; for (let i = 0; i < x.length; i++) if (x[i] !== y[i] && ++d > 1) return false; return true; };
 function dupPairs(list) {
   const rows = list.filter(e => (e.c === 'B' || e.c === 'S' || e.c === 'G') && e.q), out = [];
   for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {

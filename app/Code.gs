@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-30 v47';
+var APP_VERSION = '12-30 v48';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -247,7 +247,7 @@ function runRefresh_(ymd, budget) {
 }
 
 var PV_PLAN = 7; // 거래계획보고서 해석 버전 (7: '직전 6개월 세부거래내역' 표를 계획으로 읽지 않음)
-var PV_BIG = 7; // 5: 변동 전 '-'·비고 칸 사유 · 6: 검증에서 신규선임·임원퇴임·신규상장 줄 건너뜀 · 7: 취득자금 표를 사람별로(per)
+var PV_BIG = 8; // 5: 변동 전 '-'·비고 칸 사유 · 6: 검증에서 신규선임·임원퇴임·신규상장 줄 건너뜀 · 7: 취득자금 표를 사람별로(per) · 8: 차입금의 경우 대출 목록(loans)
 var PV_MX = 4;  // 최대주주등소유주식변동신고서 해석 버전(표 맨 위 성명 읽기)
 function docVer_(t) { return t === 'chg' ? PV_CHG : t === 'plan' ? PV_PLAN : t === 'big' ? PV_BIG : t === 'mx' ? PV_MX : PV; }
 function needDoc_(d) { return !d || (d.err ? d.err < 3 : d.v !== docVer_(d.t)); }
@@ -1213,7 +1213,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 10; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 11; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;
@@ -1621,7 +1621,7 @@ function planTable0_(tables, needStart) {
 function fundTable_(tables) {
   // 취득자금 조성내역: 사람(성명 칸)마다 자기자금·차입금·기타를 따로 담습니다(per).
   // 차입금은 반드시 표에 이름이 적힌 그 사람의 것으로만 씁니다. 같은 보고서의 다른 보고자 매수에 붙이면 안 됩니다(카카오게임즈 문태식 사례).
-  var res = null, lenders = [], lenderOf = {};
+  var res = null, lenders = [], loans = [], cur = null;
   tables.forEach(function (rows) {
     rows.forEach(function (cells, h) {
       var hd = cells.map(function (c) { return c.replace(/\s+/g, ''); });
@@ -1640,21 +1640,33 @@ function fundTable_(tables) {
         }
         if (o.own || o.loan || o.other || o.total) res = o;
       }
-      // 차입처: "차입자 | 갑 | 차입처 | 한국증권금융" 형태(차입자가 적혀 있으면 그 사람의 차입처로)
-      var borrower = '';
-      for (var bi = 0; bi + 1 < hd.length; bi++) if (/^차입자/.test(hd[bi])) borrower = cells[bi + 1].replace(/\s+/g, ' ').trim();
-      for (var ci = 0; ci + 1 < hd.length; ci++) {
-        if (/^차입처/.test(hd[ci])) {
-          var v = cells[ci + 1].replace(/\s+/g, ' ').trim();
-          if (v && v !== '-' && lenders.indexOf(v) < 0) lenders.push(v);
-          if (v && v !== '-' && borrower) (lenderOf[borrower] = lenderOf[borrower] || []).push(v);
-        }
+      // "차입금의 경우": 대출 한 건마다 [차입자 | 갑 | 차입처 | 을] [차입금액 | 금액 | 차입기간 | 기간] 묶음. 대출을 하나씩 모읍니다(loans).
+      var bIdx = -1;
+      for (var bi = 0; bi + 1 < hd.length; bi++) if (/^차입자/.test(hd[bi])) bIdx = bi;
+      if (bIdx >= 0) {
+        var lnd = '';
+        for (var ci = 0; ci + 1 < hd.length; ci++) if (/^차입처/.test(hd[ci])) lnd = cells[ci + 1].replace(/\s+/g, ' ').trim();
+        cur = { b: cells[bIdx + 1].replace(/\s+/g, ' ').trim(), lender: lnd && lnd !== '-' ? lnd : '', amt: 0, per: '' };
+        loans.push(cur);
+        if (cur.lender && lenders.indexOf(cur.lender) < 0) lenders.push(cur.lender);
       }
+      if (cur) for (var ai = 0; ai + 1 < hd.length; ai++) {
+        if (/^차입금액/.test(hd[ai])) { var av = Math.abs(num_(cells[ai + 1]) || 0); if (av && !cur.amt) cur.amt = av; }
+        if (/^차입기간/.test(hd[ai])) cur.per = (cur.per || cells[ai + 1].replace(/\s+/g, ' ').trim()).slice(0, 40);
+      }
+      if (bIdx < 0) for (var li = 0; li + 1 < hd.length; li++) if (/^차입처/.test(hd[li])) { var lv0 = cells[li + 1].replace(/\s+/g, ' ').trim(); if (lv0 && lv0 !== '-' && lenders.indexOf(lv0) < 0) lenders.push(lv0); }
     });
+    cur = null; // 대출 묶음은 표마다 따로
   });
   if (res) {
+    res.lv = 2; // 2: 사람별(per) + 대출 목록(loans)
     res.lenders = lenders.slice(0, 4);
-    res.per.forEach(function (p) { var k = personKey_(p.w); Object.keys(lenderOf).forEach(function (b) { if (personKey_(b) === k) p.lenders = lenderOf[b].slice(0, 3); }); });
+    loans = loans.filter(function (l) { return l.b && l.amt > 0; });
+    if (loans.length) res.loans = loans.slice(0, 30);
+    res.per.forEach(function (p) {
+      var mine = loans.filter(function (l) { return sameWho_(l.b, p.w); });
+      if (mine.length) { p.lenders = []; mine.forEach(function (l) { if (l.lender && p.lenders.indexOf(l.lender) < 0) p.lenders.push(l.lender); }); p.lenders = p.lenders.slice(0, 3); }
+    });
     if (!res.per.length) delete res.per;
   }
   return res;
@@ -1669,14 +1681,18 @@ function buyerFund_(d, flr) {
   buyers.forEach(function (w) { var f = loanOf_(d.fund, w, buyers); if (f) { o.loan += f.loan; o.total += f.total || 0; (f.lenders || []).forEach(function (x) { if (o.lenders.indexOf(x) < 0) o.lenders.push(x); }); } });
   return o.loan ? o : null;
 }
+function sameWho_(a, b) { var x = personKey_(a).replace(/^\(유\)|^\(사\)|^\(재\)|유한회사|유한책임회사/g, ''), y = personKey_(b).replace(/^\(유\)|^\(사\)|^\(재\)|유한회사|유한책임회사/g, ''); return !!x && !!y && (x === y || x.indexOf(y) >= 0 || y.indexOf(x) >= 0); }
+// 이 거래자(w)의 차입금: 취득자금 표에서 이름이 맞는 줄, 그리고 "차입금의 경우"에서 차입자가 이 사람인 대출들.
+// 금액은 둘 중 큰 값(대출 목록 합계가 더 크면 그것: 우림피티에스 한민주). 이름이 맞는 줄이 없으면 붙이지 않습니다(추측 안 함).
 function loanOf_(fund, w, buyers) {
   if (!fund || !fund.loan) return null;
-  var k = personKey_(w);
-  if (fund.per && fund.per.length) {
-    var hit = fund.per.filter(function (p) { var pk = personKey_(p.w); return pk && k && (pk === k || pk.indexOf(k) >= 0 || k.indexOf(pk) >= 0); })[0];
-    return hit && hit.loan ? { loan: hit.loan, total: hit.total || (hit.own + hit.loan + hit.other), lenders: hit.lenders || fund.lenders || [] } : null;
-  }
-  return buyers && buyers.length === 1 ? { loan: fund.loan, total: fund.total, lenders: fund.lenders || [] } : null;
+  var mine = (fund.loans || []).filter(function (l) { return sameWho_(l.b, w); });
+  var hit = (fund.per || []).filter(function (p) { return sameWho_(p.w, w); })[0];
+  var tl = hit ? hit.loan || 0 : 0, ls = mine.reduce(function (x, l) { return x + l.amt; }, 0);
+  if (!tl && !ls) return null;
+  if (!hit && !mine.length) return null;
+  var lenders = (hit && hit.lenders) || []; mine.forEach(function (l) { if (l.lender && lenders.indexOf(l.lender) < 0) lenders.push(l.lender); });
+  return { loan: Math.max(tl, ls), tbl: tl, list: mine.map(function (l) { return { amt: l.amt, lender: l.lender, per: l.per }; }), total: hit ? (hit.total || (hit.own + hit.loan + hit.other)) : null, lenders: lenders.slice(0, 3) };
 }
 
 function idxOf_(arr, re) { for (var i = 0; i < arr.length; i++) if (re.test(arr[i])) return i; return -1; }

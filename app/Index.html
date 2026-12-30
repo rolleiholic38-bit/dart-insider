@@ -343,7 +343,7 @@ function card(it) {
     <div class="r">
       ${it.capAt ? `<span class="src">네이버 금융 ${esc(it.capAt)} 기준</span>` : ''}
       ${it.inst && !it.amount ? `<div class="amt" style="color:var(--mute);font-size:17px">기관 보유비율<br>${it.inst.b != null ? Number(it.inst.b).toFixed(2) + '% → ' : ''}${it.inst.a != null ? Number(it.inst.a).toFixed(2) + '%' : (it.inst.dq ? (it.inst.dq > 0 ? '+' : '') + sh(it.inst.dq) : '')}` : `<div class="amt ${isGift ? 'g' : ''}">${it.amount ? won(it.amount) : '금액 확인'}`}${it.fund && it.fund.loan ? ` <span class="loan">(차입금 ${won(it.fund.loan)})</span>` : ''}</div>
-      ${it.fund && it.fund.loan ? `<span class="kv" style="color:var(--loan)">취득자금 ${won(it.fund.total || (it.fund.own + it.fund.loan + it.fund.other))} 중 차입 ${it.fund.total ? Math.round(it.fund.loan / it.fund.total * 100) + '%' : ''}${it.fund.lenders && it.fund.lenders.length ? ' · ' + esc(it.fund.lenders.join(', ')) : ''}</span>` : ''}${it.est && it.amount ? '<span class="kv est">(추정: 공시일 종가 기준)</span>' : ''}
+      ${it.fund && it.fund.loan ? `<span class="kv" style="color:var(--loan)">취득자금 ${won(it.fund.total || (it.fund.own + it.fund.loan + it.fund.other))} 중 차입 ${won(it.fund.loan)}${it.fund.total && it.fund.loan <= it.fund.total ? ' (' + Math.round(it.fund.loan / it.fund.total * 100) + '%)' : ''}${it.fund.lenders && it.fund.lenders.length ? ' · ' + esc(it.fund.lenders.join(', ')) : ''}</span>` : ''}${it.est && it.amount ? '<span class="kv est">(추정: 공시일 종가 기준)</span>' : ''}
       <span class="kv">당일 시총 <b>${won(it.cap)}</b></span>
       <span class="ratio">시총 대비 <b>${pct(it.ratio)}</b></span>
       <span class="kv"><b>${esc(it.sector || '-')}</b></span>

@@ -59,6 +59,7 @@ export function searchStep(ctx, deadline) {
     meta.r1Done = meta.r1Done || {};
     meta.list.forEach(x => { if (meta.built[x[1]] && (!meta.trDone[x[1]] || !meta.r1Done[x[1]])) push(x[1]); }); // 자사주 목록·선택권 행사 구분이 없는 예전 완료 종목
     meta.fpDone = meta.fpDone || {};
+    if (meta.fpV !== 2) { meta.fpDone = {}; meta.fpV = 2; } // 차입금 표(사람별 + 대출 목록)를 다시 읽기
     meta.list.forEach(x => { if (meta.built[x[1]] && !meta.fpDone[x[1]]) push(x[1]); }); // 차입금 표를 사람별로 다시 읽을 완료 종목
     meta.plDone = meta.plDone || {};
     if (meta.plV !== ctx.PV_PLAN) { meta.plDone = {}; meta.plV = ctx.PV_PLAN; } // 거래계획 해석이 바뀌면 다시 읽기
@@ -349,7 +350,7 @@ function buildCompany(ctx, meta, x, today, ok) {
   co.trd = co.trd || {};
   const planFrom = ctx.ymdShift_(today, -731); // 거래계획은 타임라인(2년)에 끝난 것도 보이도록 2년치 읽습니다
   // 기관 대량보유보고서는 보유비율을 담은 해석(rv)이 있어야 합니다
-  const needBig = r => { const d = co.docs[r.n]; return d && !d.err && ((r.k === 'big' && ctx.isInst_(r.f) && !d.rv) || (!d.r1 && (d.l || []).some(l => l.c === 'B')) || (d.f && d.f.loan && !d.f.per && new Set((d.l || []).filter(l => l.c === 'B').map(l => l.w)).size > 1)); }; // 차입금 표를 사람별로 다시 읽을 것 // 예전 해석 중 다시 볼 것
+  const needBig = r => { const d = co.docs[r.n]; return d && !d.err && ((r.k === 'big' && ctx.isInst_(r.f) && !d.rv) || (!d.r1 && (d.l || []).some(l => l.c === 'B')) || (d.f && d.f.loan && d.f.lv !== 2)); }; // 차입금 표를 사람별로 다시 읽을 것 // 예전 해석 중 다시 볼 것
   const needPl = r => { const d = co.docs[r.n]; return r.k === 'plan' && d && !d.err && d.pv !== ctx.PV_PLAN; }; // 예전 방식으로 읽은 거래계획
   const need = co.rows.filter(r => (r.k !== 'plan' ? r.d >= since : r.d >= planFrom) && (needD(co.docs[r.n]) || needBig(r) || needPl(r)));
   // 오늘 목록 쪽에서 이미 읽은 원문은 다시 받지 않습니다(매도 줄까지 담긴 해석일 때만).
@@ -433,14 +434,25 @@ export function buildOut(ctx, x, today) {
       break;
     }
   });
-  Object.values(grp).forEach(({ f, es }) => {
+  // "차입금의 경우" 대출 목록은 뒤 보고서에도 그대로 되풀이됩니다. 사람마다 대출(차입자·금액·기간·차입처)을 한 번씩만 셉니다(우림피티에스 한민주: 13·4·5·5억 = 27억).
+  const seenLoan = {};
+  Object.keys(grp).sort().forEach(uk => {
+    const { f, es } = grp[uk], who = uk.split('|')[1];
+    let amt;
+    if (f.list && f.list.length) {
+      const fresh = f.list.filter(l => { const k = who + '|' + l.amt + '|' + String(l.per || '').replace(/\D/g, '').slice(0, 8) + '|' + String(l.lender || '').replace(/\s+/g, ''); if (seenLoan[k]) return false; seenLoan[k] = 1; return true; });
+      const fs = fresh.reduce((x, l) => x + l.amt, 0), all = f.list.reduce((x, l) => x + l.amt, 0);
+      amt = fresh.length === f.list.length ? Math.max(fs, f.tbl || 0) : fs; // 처음 나온 대출들이면 표의 차입금과 큰 쪽, 이미 센 대출이 섞였으면 새 대출만
+      if (!amt) return;
+      void all;
+    } else amt = f.loan;
     const tot = es.reduce((x, e) => x + (e.amt || 0), 0);
-    let left = f.loan;
+    let left = amt;
     es.forEach((e, i) => {
-      const part = i === es.length - 1 ? left : Math.round(tot > 0 ? f.loan * (e.amt || 0) / tot : f.loan / es.length);
+      const part = i === es.length - 1 ? left : Math.round(tot > 0 ? amt * (e.amt || 0) / tot : amt / es.length);
       left -= part;
       if (part <= 0) return;
-      e.loan = part; e.loanT = f.loan; e.fund = f.total || null; e.lenders = (f.lenders || []).slice(0, 3); loan += part;
+      e.loan = part; e.loanT = amt; e.fund = f.total || null; e.lenders = (f.lenders || []).slice(0, 3); loan += part;
     });
   });
   ev.list.forEach(e => { delete e.ns; });
@@ -528,18 +540,21 @@ export function exportSearch(site) {
     if (today) { const d = new Date(Date.UTC(+today.slice(0, 4), +today.slice(4, 6) - 1, +today.slice(6, 8)) - 731 * 86400000); from = d.toISOString().slice(0, 10).replace(/-/g, ''); }
     // 차입금 점검: 차입금이 붙은 매수는 그 사람 이름이 취득자금 표(per)에 차입금과 함께 있어야 합니다.
     try {
-      let tagged = 0, bad = 0; const pk = x => String(x || '').replace(/\s+/g, '').replace(/주식회사|\(주\)|㈜/g, '').toLowerCase();
+      let tagged = 0, bad = 0, old = 0, multi = 0; const co2s = {};
+      const ctx0ok = (f, w) => (f.per || []).some(p => p.loan && (pk(p.w).includes(pk(w)) || pk(w).includes(pk(p.w)))) || (f.loans || []).some(l => pk(l.b).replace(/^\(유\)/, '').length && (pk(l.b).replace(/^\(유\)/, '').includes(pk(w).replace(/^\(유\)/, '')) || pk(w).replace(/^\(유\)/, '').includes(pk(l.b).replace(/^\(유\)/, '')))); const pk = x => String(x || '').replace(/\s+/g, '').replace(/주식회사|\(주\)|㈜/g, '').toLowerCase();
       for (const sc of have) {
         const o = rj(path.join(OUT, sc + '.json'), null); if (!o || !o.cc) continue;
-        const co2 = rj(path.join(CO, o.cc + '.json'), null); if (!co2) continue;
+        const co2 = rj(path.join(CO, o.cc + '.json'), null); if (!co2) continue; co2s[o.cc] = co2;
         (o.events || []).forEach(e => {
           if (!e.loan) return; tagged++;
           const d = co2.docs[e.n]; const per = d && d.f && d.f.per;
-          if (per && !per.some(p => p.loan && (pk(p.w).includes(pk(e.w)) || pk(e.w).includes(pk(p.w))))) { bad++; if (bad <= 5) console.log('[차입금 점검] 사람 불일치', sc, e.d, e.w, e.n); }
-          if (/^(엠게임|카카오게임즈|에이엘티)$/.test((stocks[sc] || [])[0] || '')) console.log('[차입금 예시]', (stocks[sc] || [])[0], e.d, e.w, Math.round(e.amt || 0), '차입', e.loan, '/', e.loanT || e.loan, e.n);
+          if (per && !ctx0ok(d.f, e.w)) { bad++; if (bad <= 5) console.log('[차입금 점검] 사람 불일치', sc, e.d, e.w, e.n); }
+          if (!d || !d.f || d.f.lv !== 2) old++;
+          if (/^(엠게임|카카오게임즈|에이엘티|슈프리마에이치큐|윈스테크넷|우림피티에스)$/.test((stocks[sc] || [])[0] || '')) console.log('[차입금 예시]', (stocks[sc] || [])[0], e.d, e.w, Math.round(e.amt || 0), '차입', e.loan, '/', e.loanT || e.loan, e.n);
         });
       }
-      console.log('[차입금 점검] 차입금 붙은 매수', tagged, '건 · 사람 불일치', bad, '건');
+      Object.values(co2s).forEach(c => Object.values(c.docs || {}).forEach(d => { if (d && d.f && d.f.per && d.f.per.length > 1 && d.f.loan) multi++; }));
+      console.log('[차입금 점검] 차입금 붙은 매수', tagged, '건 · 사람 불일치', bad, '건 · 예전 해석(다시 읽기 전)', old, '건 · 취득자금 표에 여러 사람 있는 보고서', multi, '건');
     } catch (e) { console.log('[차입금 점검] 오류', e.message); }
     wj(path.join(dst, 'period.json'), { ymd: today, from, ready: list.filter(x => x[3]).length, total: metaL.length, stocks, ev });
     console.log('[기간 보기] 종목', Object.keys(stocks).length, '거래', ev.length, '크기', Math.round(readFileSync(path.join(dst, 'period.json')).length / 1024) + 'KB');

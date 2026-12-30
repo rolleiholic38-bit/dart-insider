@@ -444,9 +444,10 @@ export function buildOut(ctx, x, today) {
     let fs = 0;
     (f.list || []).forEach(l => { const k = who + '|' + l.amt + '|' + String(l.per || '').replace(/\D/g, '').slice(0, 8) + '|' + String(l.lender || '').replace(/\s+/g, ''); if (!seenLoan[k]) { seenLoan[k] = 1; fs += l.amt; } });
     const g = { f, es, who, tl, fs, n: uk.split('|')[0] }; G2.push(g);
-    const w = byWho[who] = byWho[who] || { tl: 0, fs: 0, gs: [] }; w.tl += tl; w.fs += fs; w.gs.push(g);
+    const wk = who + '|' + uk.slice(0, 4); // 사람·해(보고서 연도)마다 한도를 따로 봅니다(작년 대출과 섞이지 않게)
+    const w = byWho[wk] = byWho[wk] || { tl: 0, fs: 0, gs: [] }; w.tl += tl; w.fs += fs; w.gs.push(g);
   });
-  // 사람마다 한도 = max(보고서마다 개요 표 차입금의 합, 대출 목록을 한 번씩 더한 합). 모자란 만큼은 새 대출이 처음 나온 보고서에 얹습니다.
+  // 사람·해마다 한도 = max(보고서마다 개요 표 차입금의 합, 대출 목록을 한 번씩 더한 합). 모자란 만큼은 새 대출이 처음 나온 보고서에 얹습니다.
   Object.values(byWho).forEach(w => { const extra = Math.max(0, w.fs - w.tl); w.gs.forEach(g => { g.amt = g.tl + (extra && w.fs ? Math.round(extra * g.fs / w.fs) : 0); }); });
   G2.forEach(({ f, es, amt, n: gn }) => {
     if (!amt) return;

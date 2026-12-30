@@ -497,6 +497,20 @@ export function buildOut(ctx, x, today) {
 }
 
 /* ---------- 페이지로 내보내기 ---------- */
+// 매일 점검용(app/Code.gs dupSuspects_와 같은 규칙): 묶지 못하고 남은 '같은 거래 두 번' 의심 짝
+const dayN = d => Date.UTC(+String(d).slice(0, 4), +String(d).slice(4, 6) - 1, +String(d).slice(6, 8)) / 864e5;
+const pkey = w => String(w || '').replace(/\s+/g, '').replace(/주식회사|\(주\)|㈜/g, '').toLowerCase();
+function dupPairs(list) {
+  const rows = list.filter(e => (e.c === 'B' || e.c === 'S' || e.c === 'G') && e.q), out = [];
+  for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {
+    const a = rows[i], b = rows[j];
+    if (a.c !== b.c || a.n === b.n || Math.abs(a.q) !== Math.abs(b.q) || Math.abs(dayN(a.d) - dayN(b.d)) > 7) continue;
+    if (a.c !== 'G' && a.p && b.p && Math.abs(a.p - b.p) > a.p * 0.01) continue;
+    if (a.c !== 'G' && a.d === b.d && pkey(a.w) !== pkey(b.w)) continue;
+    out.push([a, b]);
+  }
+  return out;
+}
 export function exportSearch(site) {
   const meta = rj(path.join(DIR, 'meta.json'), null);
   const dst = path.join(site, 'data', 's');
@@ -553,7 +567,7 @@ export function exportSearch(site) {
         const o = rj(path.join(OUT, sc + '.json'), null); if (!o || !o.cc) continue;
         const co2 = rj(path.join(CO, o.cc + '.json'), null); if (!co2) continue; co2s[o.cc] = co2;
         // 같은 거래 두 번 점검: 묶지 못하고 남은 짝(수량 같고 7일 안, 다른 공시)
-        ctx.dupSuspects_(o.events || []).forEach(([a, b]) => { dup++; if (dup <= 10) console.log('[중복 의심]', (stocks[sc] || [])[0] || sc, a.c, a.d, a.w, a.q, a.src, a.n, '↔', b.d, b.w, b.q, b.src, b.n); });
+        dupPairs(o.events || []).forEach(([a, b]) => { dup++; if (dup <= 10) console.log('[중복 의심]', (stocks[sc] || [])[0] || sc, a.c, a.d, a.w, a.q, a.src, a.n, '↔', b.d, b.w, b.q, b.src, b.n); });
         (o.events || []).forEach(e => {
           if (e.pbad) { pbad++; if (pbad <= 8) console.log('[단가 점검] 종가와 60배 넘게 다름', (stocks[sc] || [])[0], e.d, e.w, '원문 단가', e.pbad, e.n); }
           if (!e.loan) return; tagged++;

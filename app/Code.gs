@@ -413,8 +413,10 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
   if (d.t !== 'plan') {
     (d.l || []).forEach(function (l) {
       if (l.c === 'S' || (l.c === 'B' && NOTBUY_RE.test(l.r || ''))) return; // 카드에는 매수·증여 줄만
-      var p = l.p || pDay;
-      lines.push({ r: l.r, d: l.d, w: l.w || '', q: l.q, p: l.p, amt: p ? Math.abs(l.q) * p : null });
+      var lp = l.p, cl = l.d ? pAt(l.d) : pDay;
+      if (lp && cl && (lp > cl * 10 || lp * 10 < cl)) lp = null; // 단가 점검(종가와 10배 넘게 다르면 종가로)
+      var p = lp || pDay;
+      lines.push({ r: l.r, d: l.d, w: l.w || '', q: l.q, p: lp, amt: p ? Math.abs(l.q) * p : null });
     });
     // 한 공시 안에서도 증여는 주는 쪽·받는 쪽이 같이 나올 수 있어 일정 계산과 같은 방식으로 셉니다.
     var one = events_([{ n: x.rcept_no, d: ymd, f: x.flr_nm, k: d.t }], docs, pAt, false, true);

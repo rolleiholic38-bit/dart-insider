@@ -1228,7 +1228,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 18; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 19; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

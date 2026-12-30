@@ -358,7 +358,8 @@ function buildCompany(ctx, meta, x, today, ok) {
   const rest = [];
   need.forEach(r => {
     const e = ds.get('d:' + r.n);
-    const bigOk = r.k !== 'big' || (e && e.v === 4);
+    // 오늘 목록 쪽 해석은 지금 해석 버전과 같을 때만 다시 씁니다(예전엔 대량보유를 v4로 고정해 두어 엠게임 차입금 표를 예전 방식으로 재사용했음).
+    const bigOk = !!e && e.v === ctx.docVer_(e.t || r.k) && !(e.fund && e.fund.loan && e.fund.lv !== 2) && !(!e.pp && (e.l || []).some(l => l.p && l.p > 5e6));
     if (e && !e.err && bigOk && ((e.t === 'plan' && e.v === ctx.PV_PLAN) || (Array.isArray(e.l) && (e.s === 1 || e.n === e.l.length)))) { planDiff(name, r, co.docs[r.n], e); co.docs[r.n] = compact(e); }
     else rest.push(r);
   });

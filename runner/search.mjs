@@ -423,6 +423,7 @@ export function buildOut(ctx, x, today) {
   let loan = 0;
   const buyersOf = n => { const d = co.docs[n]; const s = []; ((d && d.l) || []).forEach(l => { if (l.c === 'B' && l.w && !s.includes(l.w)) s.push(l.w); }); return s; };
   const grp = {};
+  if (/^(엠게임|윈스테크넷|카카오게임즈)$/.test(name)) (co && co.rows || []).filter(r => r.k === 'big' && r.d >= '20250101').forEach(r => { const d = co.docs[r.n]; console.log('[차입금 추적] 문서', name, r.n, r.d, r.f, d ? JSON.stringify({ err: d.err, r1: d.r1, f: d.f ? [d.f.lv, d.f.loan, (d.f.per || []).map(p => p.w + ':' + p.loan).join(','), (d.f.loans || []).map(l => l.b + ':' + l.amt).join(',')] : null, B: (d.l || []).filter(l => l.c === 'B').map(l => l.w + ':' + l.q).slice(0, 6) }).slice(0, 300) : '없음'); });
   if (/^(엠게임|윈스테크넷|카카오게임즈)$/.test(name)) ev.list.filter(e => e.c === 'B' && (e.ns || [e.n]).some(n => co.docs[n] && co.docs[n].f)).forEach(e => console.log('[차입금 추적]', name, e.d, e.w, e.q, e.src, JSON.stringify((e.ns || [e.n]).map(n => { const d = co.docs[n]; return [n, d ? (d.f ? [d.f.lv, d.f.loan, (d.f.per || []).map(p => p.w + ':' + p.loan).join(','), (d.f.loans || []).length] : 'f없음') : '문서없음']; }))));
   ev.list.forEach(e => {
     if (e.c !== 'B') return;

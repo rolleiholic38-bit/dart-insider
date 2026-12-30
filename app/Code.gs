@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-30 v54';
+var APP_VERSION = '12-30 v55';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -250,7 +250,14 @@ var PV_PLAN = 7; // 거래계획보고서 해석 버전 (7: '직전 6개월 세�
 var PV_BIG = 8; // 5: 변동 전 '-'·비고 칸 사유 · 6: 검증에서 신규선임·임원퇴임·신규상장 줄 건너뜀 · 7: 취득자금 표를 사람별로(per) · 8: 차입금의 경우 대출 목록(loans)
 var PV_MX = 4;  // 최대주주등소유주식변동신고서 해석 버전(표 맨 위 성명 읽기)
 function docVer_(t) { return t === 'chg' ? PV_CHG : t === 'plan' ? PV_PLAN : t === 'big' ? PV_BIG : t === 'mx' ? PV_MX : PV; }
-function needDoc_(d) { return !d || (d.err ? d.err < 3 : d.v !== docVer_(d.t)); }
+function needDoc_(d) { return !d || (d.err ? d.err < 3 : d.v !== docVer_(d.t) || stalePx_(d)); }
+// 단가 칸 "취득 1,023"·"2,567.5( )"를 못 읽던 예전 해석: 단가 없는 매수·매도 줄이 있는 소유보고·대량보유는 한 번 다시 읽습니다(pp 2).
+function stalePx_(d) {
+  if (!d || d.err || d.pp === 2 || (d.t !== 'own' && d.t !== 'big')) return false;
+  if ((d.l || []).some(function (l) { return (l.c === 'B' || l.c === 'S') && !l.p; })) return true;
+  // "시간외매매(+)"처럼 매수·매도로 못 읽고 남긴 줄이 있던 공시도 한 번 다시 읽습니다.
+  return !!(d.chk && d.chk.src && d.chk.src.X > 0);
+}
 
 /** 원문을 묶음으로 읽어 해석해 둡니다. 시간이 모자라면 남은 개수를 돌려줍니다. */
 function readDocs_(list, docs, ok) {
@@ -588,7 +595,7 @@ function events_(rows, docs, price, withSell, instRatio) {
         else { slot.co = Math.max(slot.co, cnt[ck]); if (!slot.give) slot.give = lw; }
       } else slot.c = Math.max(slot.c, cnt[ck]);
       if (withSell) { slot.ns = slot.ns || []; if (slot.ns.indexOf(r.n) < 0) slot.ns.push(r.n); }
-      if (!slot.e) slot.e = { rd: r.d, d: l.d || r.d, w: lw, q: q, p: l.p || null, src: KIND_LABEL[r.k] || '', n: r.n };
+      if (!slot.e) slot.e = { rd: r.d, d: l.d || r.d, w: lw, q: q, p: l.p || null, src: KIND_LABEL[r.k] || '', n: r.n, ra: d.ratio && d.ratio.a != null ? d.ratio.a : null };
       else {
         if (!slot.e.p && l.p) slot.e.p = l.p;
         if (r.k === 'own' && slot.e.src !== '소유보고') { slot.e.src = '소유보고'; slot.e.n = r.n; }
@@ -600,7 +607,8 @@ function events_(rows, docs, price, withSell, instRatio) {
       ratios.push({ d: r.d, w: w, c: 'R', b: d.ratio ? d.ratio.b : null, a: d.ratio ? d.ratio.a : null, dq: instQ[w], n: r.n, src: KIND_LABEL[r.k] || '' });
     });
   });
-  // 같은 사람·같은 수량의 매수(매도)가 다른 공시에 며칠 차이로 또 실리면(대량보유 9/28, 최대주주변동 9/30 등) 한 번만.
+  // 같은 사람·같은 수량의 매수(매도)가 다른 공시에 며칠 차이로 또 실리면(대량보유 9/28, 최대주주변동 9/30, 체결일·결제일 차이 등) 한 번만.
+  // 같은 종류 보고서끼리도(소유보고 11/20·11/26 정정) 묶되, 둘 다 단가가 있고 서로 다르면 다른 거래로 봅니다.
   // 단가가 적힌 쪽, 그다음 이른 날짜를 남깁니다.
   [buys, sells].forEach(function (pool) {
     var by = {};
@@ -610,7 +618,7 @@ function events_(rows, docs, price, withSell, instRatio) {
       ks.sort(function (a, b) { var x = pool[a].e, y = pool[b].e; return (y.p ? 1 : 0) - (x.p ? 1 : 0) || (x.d < y.d ? -1 : 1); });
       var kept = [];
       ks.forEach(function (k) {
-        var e = pool[k].e, dup = kept.some(function (j) { var f = pool[j].e; return f.n !== e.n && f.src !== e.src && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7 && pool[j].c >= pool[k].c; });
+        var e = pool[k].e, dup = kept.some(function (j) { var f = pool[j].e; return f.n !== e.n && (f.src !== e.src || !(f.p && e.p && Math.abs(f.p - e.p) > f.p * 0.01)) && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7 && pool[j].c >= pool[k].c; });
         if (dup) { // 지우는 쪽 공시도 남기는 거래의 출처로 둡니다(그 공시의 취득자금·차입금을 이 거래에 맞출 수 있게: 우림피티에스 한민주)
           var j0 = kept.filter(function (j) { var f = pool[j].e; return f.n !== e.n && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7; })[0];
           if (j0 && withSell) { var ns0 = pool[j0].ns || (pool[j0].ns = [pool[j0].e.n]); (pool[k].ns || [e.n]).forEach(function (x) { if (ns0.indexOf(x) < 0) ns0.push(x); }); }
@@ -620,13 +628,13 @@ function events_(rows, docs, price, withSell, instRatio) {
     });
   });
   // 한 공시에 합계 한 줄로 적힌 거래(최대주주변동 "삼익HDS 매도 80.4만주")를 다른 공시가 여러 줄로 나눠 적었으면(대량보유 48만+32만),
-  // 같은 사람·같은 방향·7일 안의 다른 공시 줄 수량 합이 그 한 줄과 같으면(2% 이내) 같은 거래로 보고, 단가 없는 쪽을 지웁니다(삼익THK 26.11.12).
+  // 같은 사람·같은 방향·14일 안의(계약일·결제일 차이: 드림인사이트 11/20 ↔ 12/01·12/02) 다른 공시 줄 수량 합이 그 한 줄과 같으면(2% 이내) 같은 거래로 보고, 단가 없는 쪽을 지웁니다(삼익THK 26.11.12).
   [buys, sells].forEach(function (pool) {
     var ks = Object.keys(pool);
     ks.forEach(function (k) {
       var b = pool[k], e = b && b.e; if (!e) return;
       var me = personKey_(e.w), q = b.c * e.q;
-      var others = ks.filter(function (j) { var f = pool[j] && pool[j].e; return f && j !== k && f.n !== e.n && personKey_(f.w) === me && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7; });
+      var others = ks.filter(function (j) { var f = pool[j] && pool[j].e; return f && j !== k && f.n !== e.n && personKey_(f.w) === me && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 14; });
       if (others.length < 2) return; // 1:1은 위에서 이미 처리
       var sum = others.reduce(function (s, j) { return s + pool[j].c * pool[j].e.q; }, 0);
       if (Math.abs(sum - q) > q * 0.02) return;
@@ -640,6 +648,23 @@ function events_(rows, docs, price, withSell, instRatio) {
       delete pool[k];
     });
   });
+  // 이름이 달라도(회사 이름 변경 등: 애드바이오텍 → 바이오비쥬) 같은 수량(1만주 이상)을 45일 안에 산 공시 둘이
+  // 거래 뒤 보유비율이나 단가까지 똑같으면 같은 주식 덩어리의 같은 거래로 봅니다. 단가 있는 쪽, 그다음 이른 쪽을 남깁니다.
+  [buys, sells].forEach(function (pool) {
+    var ks = Object.keys(pool).filter(function (k) { var e = pool[k].e; return e && e.q >= 10000; });
+    ks.sort(function (a, b) { var x = pool[a].e, y = pool[b].e; return (y.p ? 1 : 0) - (x.p ? 1 : 0) || (x.d < y.d ? -1 : 1); });
+    var kept = [];
+    ks.forEach(function (k) {
+      var e = pool[k].e;
+      // 보유비율이 같거나, 둘 다 단가가 적혀 있고 같으면(0.5% 안, 날짜는 3일 이상 차이: 같은 날 두 사람이 똑같이 산 군집매수는 따로) 같은 덩어리
+      var j = kept.filter(function (j) { var f = pool[j].e, dd = Math.abs(dayNum_(f.d) - dayNum_(e.d)); if (f.n === e.n || f.q !== e.q || dd > 45) return false;
+        return (f.ra != null && e.ra != null && Math.abs(f.ra - e.ra) < 0.005) || (f.p && e.p && Math.abs(f.p - e.p) <= f.p * 0.005 && dd >= 3); })[0];
+      if (j) {
+        if (withSell) { var ns0 = pool[j].ns || (pool[j].ns = [pool[j].e.n]); (pool[k].ns || [e.n]).forEach(function (x) { if (ns0.indexOf(x) < 0) ns0.push(x); }); }
+        delete pool[k];
+      } else kept.push(k);
+    });
+  });
   // 최대주주변동처럼 이름 없이 적힌 줄은, 다른 공시에 같은 수량·가까운 날짜로 이름이 적힌 거래가 있으면 그 거래의 반복으로 봅니다.
   [buys, sells].forEach(function (pool) {
     var ks = Object.keys(pool);
@@ -649,6 +674,31 @@ function events_(rows, docs, price, withSell, instRatio) {
       if (twin) delete pool[k];
     });
   });
+  // 같은 증여가 공시마다 날짜가 며칠 다르게(증여일·주권 교부일 등) 적히면 같은 수량·7일 안·준 사람과 받은 사람이 어긋나지 않을 때 한 번만(SNT홀딩스 12/30).
+  (function () {
+    var ks = Object.keys(gifts), same = function (a, b) { return !a || !b || personKey_(a) === personKey_(b); };
+    ks.sort(function (a, b) { var x = gifts[a].e, y = gifts[b].e; return (y.p ? 1 : 0) - (x.p ? 1 : 0) || (x.d < y.d ? -1 : 1); });
+    var kept = [];
+    ks.forEach(function (k) {
+      var g = gifts[k], e = g.e;
+      var j = kept.filter(function (j) { var h = gifts[j], f = h.e; return f.n !== e.n && f.q === e.q && f.d !== e.d && Math.abs(dayNum_(f.d) - dayNum_(e.d)) <= 7 && same(h.give, g.give) && same(h.take, g.take); })[0];
+      if (j) {
+        var h = gifts[j]; h.ci = Math.max(h.ci, g.ci); h.co = Math.max(h.co, g.co); if (!h.give) h.give = g.give; if (!h.take) h.take = g.take; if (!h.e.p && e.p) h.e.p = e.p;
+        delete gifts[k];
+      } else kept.push(k);
+    });
+  })();
+  // 증여 합계 한 줄(최대주주변동 "최평규 증여 182.7만주")과 나눠 적힌 줄(대량보유 82.4만·100.3만주)이 다른 공시에 같이 있으면 합계 줄을 뺍니다(SNT홀딩스 12/30).
+  (function () {
+    var same = function (a, b) { return !a || !b || personKey_(a) === personKey_(b); };
+    Object.keys(gifts).forEach(function (k) {
+      var g = gifts[k]; if (!g || !g.co) return;
+      var o = Object.keys(gifts).filter(function (j) { var h = gifts[j]; return j !== k && h && h.co && h.e.n !== g.e.n && same(h.give, g.give) && Math.abs(dayNum_(h.e.d) - dayNum_(g.e.d)) <= 14; });
+      if (o.length < 2) return;
+      var sum = o.reduce(function (x, j) { return x + gifts[j].co * gifts[j].e.q; }, 0);
+      if (Math.abs(sum - g.co * g.e.q) <= g.e.q * 0.02) delete gifts[k];
+    });
+  })();
   // 증여: 같은 날 주는 쪽(-) 줄이 있으면, 받는 쪽(+)만 있는 줄은 같은 증여의 다른 쪽이라 금액에서 뺍니다.
   var goDay = {};
   Object.keys(gifts).forEach(function (k) { if (gifts[k].co) goDay[gifts[k].e.d] = (goDay[gifts[k].e.d] || []).concat(k); });
@@ -690,6 +740,19 @@ function events_(rows, docs, price, withSell, instRatio) {
   list = list.concat(ratios);
   list.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; });
   return { list: list, buy: buy, gift: gift, sell: sell, est: est, done: done, all: rows.filter(function (r) { return r.k !== 'plan'; }).length };
+}
+
+/** 매일 점검: events_ 결과에 아직 남은 '같은 거래 두 번' 의심 짝(수량 같고 7일 안, 다른 공시). 업데이트 로그 [중복 의심]에 찍습니다. */
+function dupSuspects_(list) {
+  var out = [], rows = (list || []).filter(function (e) { return (e.c === 'B' || e.c === 'S' || e.c === 'G') && e.q; });
+  for (var i = 0; i < rows.length; i++) for (var j = i + 1; j < rows.length; j++) {
+    var a = rows[i], b = rows[j];
+    if (a.c !== b.c || a.n === b.n || Math.abs(a.q) !== Math.abs(b.q) || Math.abs(dayNum_(a.d) - dayNum_(b.d)) > 7) continue;
+    if (a.c !== 'G' && a.p && b.p && Math.abs(a.p - b.p) > a.p * 0.01) continue; // 단가가 다르면 다른 거래
+    if (a.c !== 'G' && a.d === b.d && personKey_(a.w) !== personKey_(b.w)) continue; // 같은 날 다른 사람이 똑같이 산 군집매수
+    out.push([a, b]);
+  }
+  return out;
 }
 
 /** 그날(없으면 그 전 마지막 거래일) 종가. px = [[날짜, 종가], ...] 오름차순 */
@@ -952,7 +1015,7 @@ function parseDoc_(reportNm, xml) {
   var k = kindOf_(reportNm) || 'own';
   var out = k === 'plan' ? parsePlan_(tables_(xml), xml) : parseOwn_(tables_(xml), k);
   out.v = docVer_(k);
-  out.pp = 1; // 단가 칸 두 줄을 따로 읽는 해석
+  out.pp = 2; // 1: 단가 칸 두 줄을 따로 읽는 해석 · 2: '취득 1,023'·소수점 단가
   try { out.chk = verifyDoc_(k, xml, out); } catch (e) { out.chk = { err: String(e && e.message || e).slice(0, 80) }; }
   return out;
 }
@@ -1153,6 +1216,9 @@ function parseOwn_(tables, kind) {
       for (var k = 0; k < cells.length; k++) {
         if (k === ri) continue;
         var cv = cells[k];
+        // 단가 칸 앞뒤 군더더기: "취득 1,023"(아진전자부품), "2,567.5( )"(드림인사이트) → 숫자만
+        var cm = cv.match(/^\s*(?:취득|처분|매수|매도|매입)\s*([\d,]+(?:\.\d+)?)\s*(?:원)?\s*$/) || cv.match(/^\s*([\d,]+(?:\.\d+)?)\s*\(\s*\)\s*$/);
+        if (cm) cv = cm[1];
         var dm = cv.match(DATE_RE);
         // 생년월일 칸도 날짜 모양이라, 변동사유 칸에 가장 가까운 날짜를 변동일로 봅니다.
         if (dm) { if (Math.abs(k - ri) < dDist) { dDist = Math.abs(k - ri); date = dm[1] + pad2_(dm[2]) + pad2_(dm[3]); } continue; }
@@ -1181,9 +1247,11 @@ function parseOwn_(tables, kind) {
       n++;
       var s = tri.q > 0 ? 1 : -1;
       var cls = null;
-      if (/(매수|매입)/.test(reason) && !NOTBUY_RE.test(reason) && s > 0) cls = 'B';
+      // "시간외매매(+)"·"장외매매(+)"처럼 방향만 적힌 매매도 매수·매도입니다(씨아이테크 씨엔씨기술 16,666주).
+      var trade = /매매/.test(reason) && !/(신탁|위탁|계약)/.test(reason);
+      if ((/(매수|매입)/.test(reason) || trade) && !NOTBUY_RE.test(reason) && s > 0) cls = 'B';
       else if (/(증여|수증)/.test(reason)) cls = s > 0 ? 'GI' : 'GO';
-      else if (/(매도|처분)/.test(reason) && !/(소각|반환|상환|담보|대여|합병|분할|교환|전환)/.test(reason) && s < 0) cls = 'S';
+      else if ((/(매도|처분)/.test(reason) || trade) && !/(소각|반환|상환|담보|대여|합병|분할|교환|전환)/.test(reason) && s < 0) cls = 'S';
       if (!cls) return;
       lines.push({ c: cls, r: reason, d: date || '', w: who.replace(/\s+/g, ' ').slice(0, 30), k: kindTxt.slice(0, 20), b: tri.b, q: tri.q, a: tri.a, p: tri.p });
     });
@@ -1249,7 +1317,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 22; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 23; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;
@@ -1288,7 +1356,8 @@ function triple_(nums, sign, order) {
   var p = null, pi = null;
   for (var m = best.end + 1; m < nums.length; m++) {
     var v = nums[m];
-    if (v != null && v >= 1 && v < 1e8 && Math.abs(v - Math.round(v)) < 1e-9) { p = v; pi = m; break; }
+    // 단가는 정수가 보통이고, 소수점 단가(2,567.5원)는 100원 이상·소수 둘째 자리까지만(비율 칸과 헷갈리지 않게)
+    if (v != null && v >= 1 && v < 1e8 && (Math.abs(v - Math.round(v)) < 1e-9 || (v >= 100 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6))) { p = v; pi = m; break; }
     if (v != null) break;
   }
   return { b: best.b, q: best.q, a: best.a, p: p, pi: pi };
@@ -1714,7 +1783,7 @@ function buyerFund_(d, flr) {
   var buyers = [];
   (d.l || []).forEach(function (l) { if (l.c === 'B' && !NOTBUY_RE.test(l.r || '')) { var w = l.w || flr; if (buyers.indexOf(w) < 0) buyers.push(w); } });
   var o = { own: 0, loan: 0, other: 0, total: 0, lenders: [] };
-  buyers.forEach(function (w) { var f = loanOf_(d.fund, w, buyers); if (f) { o.loan += f.loan; o.total += f.total || 0; (f.lenders || []).forEach(function (x) { if (o.lenders.indexOf(x) < 0) o.lenders.push(x); }); } });
+  buyers.forEach(function (w) { var f = loanOf_(d.fund, w, buyers); if (f) { o.loan += f.loan; o.total += f.total || 0; if (f.lim) o.lim = (o.lim || 0) + f.lim; (f.lenders || []).forEach(function (x) { if (o.lenders.indexOf(x) < 0) o.lenders.push(x); }); } });
   return o.loan ? o : null;
 }
 function sameWho_(a, b) { var x = personKey_(a).replace(/^\(유\)|^\(사\)|^\(재\)|유한회사|유한책임회사/g, ''), y = personKey_(b).replace(/^\(유\)|^\(사\)|^\(재\)|유한회사|유한책임회사/g, ''); return !!x && !!y && (x === y || x.indexOf(y) >= 0 || y.indexOf(x) >= 0); }
@@ -1728,7 +1797,14 @@ function loanOf_(fund, w, buyers) {
   if (!tl && !ls) return null;
   if (!hit && !mine.length) return null;
   var lenders = (hit && hit.lenders) || []; mine.forEach(function (l) { if (l.lender && lenders.indexOf(l.lender) < 0) lenders.push(l.lender); });
-  return { loan: Math.max(tl, ls), tbl: tl, list: mine.map(function (l) { return { amt: l.amt, lender: l.lender, per: l.per }; }), total: hit ? (hit.total || (hit.own + hit.loan + hit.other)) : null, lenders: lenders.slice(0, 3) };
+  var tot = hit ? (hit.total || (hit.own + hit.loan + hit.other)) : null;
+  // 대출 목록 합계가 이번 취득자금 전체보다 크면 그건 이번에 쓴 돈이 아니라 대출 계약 한도입니다(씨아이테크 씨엔씨기술: 취득 2.2억 전액 차입, 대출 계약 5.16억).
+  // 그때는 개요 표의 차입금을 이번 차입으로, 대출 목록 합계를 한도(lim)로 따로 둡니다. 아니면 둘 중 큰 값(우림피티에스 한민주 13·4·5·5억).
+  var over = tot && ls > tot * 1.05;
+  var loan = over ? (tl || tot) : Math.max(tl, ls);
+  var o = { loan: loan, tbl: tl, list: mine.map(function (l) { return { amt: l.amt, lender: l.lender, per: l.per }; }), total: tot, lenders: lenders.slice(0, 3) };
+  if (ls > loan) o.lim = ls;
+  return o;
 }
 
 function idxOf_(arr, re) { for (var i = 0; i < arr.length; i++) if (re.test(arr[i])) return i; return -1; }

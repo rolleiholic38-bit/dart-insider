@@ -343,7 +343,7 @@ function card(it) {
     <div class="r">
       ${it.capAt ? `<span class="src">네이버 금융 ${esc(it.capAt)} 기준</span>` : ''}
       ${it.inst && !it.amount ? `<div class="amt" style="color:var(--mute);font-size:17px">기관 보유비율<br>${it.inst.b != null ? Number(it.inst.b).toFixed(2) + '% → ' : ''}${it.inst.a != null ? Number(it.inst.a).toFixed(2) + '%' : (it.inst.dq ? (it.inst.dq > 0 ? '+' : '') + sh(it.inst.dq) : '')}` : `<div class="amt ${isGift ? 'g' : ''}">${it.amount ? won(it.amount) : '금액 확인'}`}${it.fund && it.fund.loan ? ` <span class="loan">(차입금 ${won(it.fund.loan)})</span>` : ''}</div>
-      ${it.fund && it.fund.loan ? `<span class="kv" style="color:var(--loan)">취득자금 ${won(it.fund.total || (it.fund.own + it.fund.loan + it.fund.other))} 중 차입 ${won(it.fund.loan)}${it.fund.total && it.fund.loan <= it.fund.total ? ' (' + Math.round(it.fund.loan / it.fund.total * 100) + '%)' : ''}${it.fund.lenders && it.fund.lenders.length ? ' · ' + esc(it.fund.lenders.join(', ')) : ''}</span>` : ''}${it.est && it.amount ? '<span class="kv est">(추정: 공시일 종가 기준)</span>' : ''}
+      ${it.fund && it.fund.loan ? `<span class="kv" style="color:var(--loan)">취득자금 ${won(it.fund.total || (it.fund.own + it.fund.loan + it.fund.other))} 중 차입 ${won(it.fund.loan)}${it.fund.total && it.fund.loan <= it.fund.total ? ' (' + Math.round(it.fund.loan / it.fund.total * 100) + '%)' : ''}${it.fund.lenders && it.fund.lenders.length ? ' · ' + esc(it.fund.lenders.join(', ')) : ''}${it.fund.lim ? ' · 대출 한도 ' + won(it.fund.lim) : ''}</span>` : ''}${it.est && it.amount ? '<span class="kv est">(추정: 공시일 종가 기준)</span>' : ''}
       <span class="kv">당일 시총 <b>${won(it.cap)}</b></span>
       <span class="ratio">시총 대비 <b>${pct(it.ratio)}</b></span>
       <span class="kv"><b>${esc(it.sector || '-')}</b></span>
@@ -364,26 +364,37 @@ function grouped(src) {
   src.forEach(i => { const k = (i.cc || i.corp) + (i.inst ? '|inst|' + i.rcept : ''); if (!by.has(k)) by.set(k, []); by.get(k).push(i); });
   const out = [];
   for (const arr of by.values()) {
-    if (arr.length < 2 || new Set(arr.map(i => i.flr)).size < 2) { out.push(...arr); continue; }
-    const tx = new Map(); // 종류|날짜|수량 → { n, l, person, named, item }
+    // 보고자가 한 명이어도 공시가 둘 이상이면 묶어 봅니다(같은 거래가 대량보유·소유보고 카드로 따로 나오지 않게: 성호전자·드림인사이트).
+    if (arr.length < 2) { out.push(...arr); continue; }
+    // 같은 거래 찾기: 종류·수량이 같고 날짜가 7일 안(체결일·결제일 차이: 아진전자부품 12/28·12/30)이며,
+    // 둘 다 이름이 적혀 있으면 이름((주)·주식회사·띄어쓰기 무시)도 같아야 합니다.
+    const pk = w => String(w || '').replace(/\s+/g, '').replace(/주식회사|\(주\)|㈜/g, '').toLowerCase();
+    const dn = d => Date.UTC(+String(d).slice(0, 4), +String(d).slice(4, 6) - 1, +String(d).slice(6, 8)) / 864e5;
+    const tx = new Map(); // 키 → { n, l, person, named, item, items }
+    let seq = 0;
     arr.forEach(i => {
       if (i.kind === 'plan') return;
       const cnt = new Map();
       (i.lines || []).forEach(l => {
         const kd = lineKind(l); if (!kd) return;
-        const k0 = kd + '|' + l.d + '|' + Math.abs(l.q);
-        const c = (cnt.get(k0) || 0) + 1; cnt.set(k0, c);
-        const k = k0 + '#' + c; // 같은 공시 안에서 같은 수량이 두 번이면 두 건(예: 신윤영·김용건 각각 수증)
+        const q = Math.abs(l.q), k0 = kd + '|' + q;
+        const c = (cnt.get(k0) || 0) + 1; cnt.set(k0, c); // 같은 공시 안에서 같은 수량이 두 번이면 두 건(예: 신윤영·김용건 각각 수증)
         const person = l.w && !/이름 확인 필요/.test(l.w) ? l.w : null;
-        const o = tx.get(k);
-        if (!o) tx.set(k, { n: 1, l, kd, person: person || i.flr, named: !!person || i.kind === 'own', item: i });
-        else {
-          // 본인이 낸 소유보고나 이름이 적힌 줄을 회사 공시보다 앞세웁니다
-          if (!o.named && (person || i.kind === 'own')) Object.assign(o, { l, person: person || i.flr, named: true, item: i });
-          if (!o.l.amt && l.amt) o.l = Object.assign({}, o.l, { amt: l.amt });
-        }
+        const named = !!person || i.kind === 'own', who = person || i.flr;
+        const o = [...tx.values()].find(o => o.kd === kd && o.q === q && o.c === c && !o.items.has(i) && Math.abs(dn(o.l.d) - dn(l.d)) <= 7 && (!o.named || !named || pk(o.person) === pk(who)));
+        if (!o) { tx.set(++seq, { n: 1, l, kd, q, c, person: who, named, item: i, items: new Set([i]) }); return; }
+        o.items.add(i);
+        // 본인이 낸 소유보고나 이름이 적힌 줄을 회사 공시보다 앞세웁니다
+        if (!o.named && named) Object.assign(o, { person: who, named: true, item: i });
+        // 단가가 적힌 줄을 추정 줄보다 앞세웁니다
+        if (!o.l.p && l.p) o.l = l; else if (!o.l.amt && l.amt) o.l = Object.assign({}, o.l, { amt: l.amt });
       });
     });
+    // 합계 한 줄(최대주주변동 "최평규 증여 182.7만주")과 같은 거래를 나눠 적은 줄들(대량보유 82.4만·100.3만주)이 다른 공시에 있으면 합계 줄을 뺍니다(SNT홀딩스).
+    for (const [k, o] of [...tx.entries()]) {
+      const parts = [...tx.values()].filter(x => x !== o && x.kd === o.kd && ![...x.items].some(i => o.items.has(i)) && Math.abs(dn(x.l.d) - dn(o.l.d)) <= 14 && (!x.named || !o.named || pk(x.person) === pk(o.person)));
+      if (parts.length >= 2 && Math.abs(parts.reduce((s, x) => s + x.q * x.n, 0) - o.q * o.n) <= o.q * 0.02) tx.delete(k);
+    }
     // 증여는 주는 쪽(-)만, 받는 쪽만 공시된 증여는 받는 쪽으로
     // 같은 날 주는 쪽(-) 줄이 하나라도 있으면 그날 받는 쪽(+) 줄은 금액에 넣지 않습니다(수량이 나뉘어 적혀도).
     const goKeys = new Set([...tx.values()].filter(o => o.kd === 'GO').map(o => o.l.d));
@@ -407,7 +418,8 @@ function grouped(src) {
     plans.forEach(i => { buy += i.buy || 0; if (!(hasGiverPlan && recv(i))) gift += i.gift || 0; });
     let loan = 0, ftot = 0; const lenders = [];
     const fundSeen = new Set();
-    arr.forEach(i => { if (i.fund && i.fund.loan && !fundSeen.has(i.fund.loan + '|' + i.fund.total)) { fundSeen.add(i.fund.loan + '|' + i.fund.total); loan += i.fund.loan; ftot += i.fund.total || 0; (i.fund.lenders || []).forEach(x => lenders.includes(x) || lenders.push(x)); } });
+    let lim = 0;
+    arr.forEach(i => { if (i.fund && i.fund.loan && !fundSeen.has(i.fund.loan + '|' + i.fund.total)) { fundSeen.add(i.fund.loan + '|' + i.fund.total); loan += i.fund.loan; ftot += i.fund.total || 0; lim = Math.max(lim, i.fund.lim || 0); (i.fund.lenders || []).forEach(x => lenders.includes(x) || lenders.push(x)); } });
     const rows = [...persons.entries()].map(([name, p]) => {
       const own = arr.find(i => i.flr === name) || [...p.items][0];
       return { give: p.give, bought: p.buy, flr: name, ofcps: own && own.flr === name ? own.ofcps : '', major: own && own.flr === name ? own.major : '', rcept: own.rcept, lines: p.lines, kind: 'own', plan: null, amount: 0, fund: own && own.flr === name ? own.fund : null, err: 0 };
@@ -416,14 +428,14 @@ function grouped(src) {
     // 군집 인원: 증여 카드는 준 사람 수, 매수 카드는 산 사람 수
     const people = new Set(rows.filter(r => r.kind === 'plan' || (gift > buy ? r.give : r.bought)).map(r => r.flr)).size;
     if (people < 2) { // 묶고 보니 한 사람이면 군집이 아닙니다
-      out.push(Object.assign({}, f, { group: rows, solo: true, buy, gift, amount, est: arr.some(i => i.est), err: 0, lines: [], plan: null, ratio: f.cap && amount ? amount / f.cap * 100 : null, fund: loan ? { loan, total: ftot, lenders } : null }));
+      out.push(Object.assign({}, f, { group: rows, solo: true, buy, gift, amount, est: arr.some(i => i.est), err: 0, lines: [], plan: null, ratio: f.cap && amount ? amount / f.cap * 100 : null, fund: loan ? { loan, total: ftot, lenders, lim: lim || undefined } : null }));
       continue;
     }
     out.push(Object.assign({}, f, {
       group: rows, people, kind: arr.every(i => i.kind === 'plan') ? 'plan' : f.kind, buy, gift, amount,
       est: arr.some(i => i.est), err: 0, lines: [], plan: null, rcept: arr.map(i => i.rcept).sort().pop(),
       ratio: f.cap && amount ? amount / f.cap * 100 : null,
-      fund: loan ? { loan, total: ftot, lenders } : null
+      fund: loan ? { loan, total: ftot, lenders, lim: lim || undefined } : null
     }));
   }
   return out;

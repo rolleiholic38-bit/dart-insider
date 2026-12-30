@@ -502,7 +502,7 @@ const dayN = d => Date.UTC(+String(d).slice(0, 4), +String(d).slice(4, 6) - 1, +
 const pkey = w => String(w || '').replace(/\s+/g, '').replace(/주식회사|\(주\)|㈜/g, '').toLowerCase();
 const ABC = { a: '에이', b: '비', c: '씨', d: '디', e: '이', f: '에프', g: '지', h: '에이치', i: '아이', j: '제이', k: '케이', l: '엘', m: '엠', n: '엔', o: '오', p: '피', q: '큐', r: '알', s: '에스', t: '티', u: '유', v: '브이', w: '더블유', x: '엑스', y: '와이', z: '지' };
 const ko = s => pkey(s).replace(/(inc|corp|co|ltd|limited|corporation|holdings?)\.?/g, '').replace(/[.,&]/g, '').replace(/[a-z]/g, c => ABC[c]);
-const near = (a, b) => { const x = pkey(a), y = pkey(b); if (x === y) return true; if (x && y && /[a-z]/.test(x + y) && ko(a) === ko(b)) return true; const corp = /주식회사|\(주\)|㈜|조합|펀드|유한/; if (!x || !y || x.length !== y.length || x.length < 3 || (x.length < 5 && !(corp.test(a) && corp.test(b)))) return false; let d = 0; for (let i = 0; i < x.length; i++) if (x[i] !== y[i] && ++d > 1) return false; return true; };
+const near = (a, b) => { const x = pkey(a), y = pkey(b); if (x === y) return true; if (x && y && /[a-z]/.test(x + y) && ko(a) === ko(b)) return true; if (x && y && Math.min(x.length, y.length) >= 4 && (x.indexOf(y) === 0 || y.indexOf(x) === 0) && /조합|펀드|투자|회사|주식회사|\(주\)|㈜|홀딩스|유한/.test(a + b)) return true; const corp = /주식회사|\(주\)|㈜|조합|펀드|유한/; if (!x || !y || x.length !== y.length || x.length < 3 || (x.length < 5 && !(corp.test(a) && corp.test(b)))) return false; let d = 0; for (let i = 0; i < x.length; i++) if (x[i] !== y[i] && ++d > 1) return false; return true; };
 function dupPairs(list) {
   const rows = list.filter(e => (e.c === 'B' || e.c === 'S' || e.c === 'G') && e.q), out = [];
   for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {
@@ -510,6 +510,7 @@ function dupPairs(list) {
     if (a.c !== b.c || a.n === b.n || Math.abs(a.q) !== Math.abs(b.q) || Math.abs(dayN(a.d) - dayN(b.d)) > 7) continue;
     if (a.c !== 'G' && a.p && b.p && Math.abs(a.p - b.p) > a.p * 0.01) continue;
     if (a.c !== 'G' && !near(a.w, b.w) && !(Math.abs(a.q) >= 10000 && a.p && b.p)) continue;
+    if (!near(a.w, b.w) && a.src === '소유보고' && b.src === '소유보고') continue;
     out.push([a, b]);
   }
   return out;

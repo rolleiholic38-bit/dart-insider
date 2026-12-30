@@ -753,7 +753,8 @@ function dupSuspects_(list) {
     var a = rows[i], b = rows[j];
     if (a.c !== b.c || a.n === b.n || Math.abs(a.q) !== Math.abs(b.q) || Math.abs(dayNum_(a.d) - dayNum_(b.d)) > 7) continue;
     if (a.c !== 'G' && a.p && b.p && Math.abs(a.p - b.p) > a.p * 0.01) continue; // 단가가 다르면 다른 거래
-    if (a.c !== 'G' && !nameNear_(a.w, b.w) && !(Math.abs(a.q) >= 10000 && a.p && b.p)) continue; // 다른 사람이 같은 수량을 산 것은 보통 별개(큰 덩어리·같은 단가만 의심)
+    if (a.c !== 'G' && !nameNear_(a.w, b.w) && !(Math.abs(a.q) >= 10000 && a.p && b.p)) continue;
+    if (!nameNear_(a.w, b.w) && a.src === '소유보고' && b.src === '소유보고') continue; // 다른 임원이 각자 낸 소유보고는 각자의 거래(동양 임원 20,000주씩) // 다른 사람이 같은 수량을 산 것은 보통 별개(큰 덩어리·같은 단가만 의심)
     out.push([a, b]);
   }
   return out;
@@ -777,6 +778,8 @@ function nameNear_(a, b) {
   var x = personKey_(a), y = personKey_(b);
   if (x === y) return true;
   if (x && y && /[a-z]/.test(x + y) && nameKo_(a) === nameKo_(b)) return true;
+  // 조합·펀드·회사 이름이 줄여 적힌 경우(인터베스트 ↔ 인터베스트딥테크투자조합, …사모투자 ↔ …사모투자합자회사): 네 글자 이상이 다른 이름의 앞부분이면 같은 곳
+  if (x && y && Math.min(x.length, y.length) >= 4 && (x.indexOf(y) === 0 || y.indexOf(x) === 0) && /조합|펀드|투자|회사|주식회사|\(주\)|㈜|홀딩스|유한/.test(a + b)) return true;
   // 사람 이름(세 글자: 이학영/이학주)은 한 글자 차이도 다른 사람일 수 있어, 회사·조합 이름이거나 다섯 글자 이상일 때만 오타로 봅니다.
   var corp = /주식회사|\(주\)|㈜|조합|펀드|유한/;
   if (!x || !y || /이름확인필요/.test(x + y) || x.length !== y.length || x.length < 3 || (x.length < 5 && !(corp.test(a) && corp.test(b)))) return false;
@@ -1335,7 +1338,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 27; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 28; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

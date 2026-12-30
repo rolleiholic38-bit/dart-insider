@@ -388,5 +388,9 @@ if (process.argv[2] && existsSync(process.argv[2])) {
   const eg = C.events_([{ n: 'a', d: '20250724', f: '윤대인', k: 'own' }, { n: 'b', d: '20250724', f: '윤대인', k: 'big' }], G2, 50000, false, true);
   ok('삼천당제약 윤대인: 증여 159.94만주 한 번', eg.list.length === 1 && near(eg.gift, 1599400 * 50000), eg.list.map(x => [x.w, x.q]));
 }
+{
+  ok('줄여 적은 조합 이름은 같은 곳(인터베스트 ↔ 인터베스트딥테크투자조합)', C.nameNear_('인터베스트', '인터베스트딥테크투자조합') === true && C.nameNear_('김상윤', '김상윤외1') === false);
+  ok('중복 점검: 다른 임원 각자의 소유보고는 의심 안 함', C.dupSuspects_([{ c: 'B', d: '20260706', w: '최재권', q: 20000, p: 500, n: 'a', src: '소유보고' }, { c: 'B', d: '20260706', w: '조승범', q: 20000, p: 500, n: 'b', src: '소유보고' }]).length === 0);
+}
 console.log(`회귀 테스트 ${pass}개 통과, ${fail}개 실패`);
 if (fail) process.exit(1);

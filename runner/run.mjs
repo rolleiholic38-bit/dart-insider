@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import * as G from './shim.mjs';
 import { searchStep, exportSearch } from './search.mjs';
 import { breadthStep, exportBreadth } from './breadth.mjs';
+import { autoLines } from './bizauto.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -163,6 +164,21 @@ export function exportSite(ctx) {
   try { writeFileSync(path.join(SITE, 'data/fix.json'), readFileSync(path.join(ROOT, 'fix', 'fix.json'))); } catch (e) {} // 고른 기록(열쇠 없는 기기에서 보기)
   // 사업의 내용 요약(bizdata, 관리자가 수동 실행한 결과)
   try { const bd = path.join(ROOT, 'bizdata'); if (existsSync(bd)) { mkdirSync(path.join(SITE, 'data/biz'), { recursive: true }); for (const f of readdirSync(bd)) if (/^\d{6}\.json$/.test(f)) writeFileSync(path.join(SITE, 'data/biz', f), readFileSync(path.join(bd, f))); } } catch (e) {}
+  // 손으로 쓴 요약이 없거나 예전 해의 요약뿐인 종목은 사업보고서 원문 발췌(자동)를 보여 줍니다.
+  try {
+    const sd = path.join(ROOT, 'bizsrc'); let na = 0;
+    if (existsSync(sd)) {
+      for (const f of readdirSync(sd)) {
+        if (!/^\d{6}\.json$/.test(f)) continue;
+        const src = JSON.parse(readFileSync(path.join(sd, f), 'utf8')), bf = path.join(ROOT, 'bizdata', f);
+        const old = existsSync(bf) ? JSON.parse(readFileSync(bf, 'utf8')) : null;
+        if (old && old.summary && old.summary.length && Number(old.y) >= Number(src.y)) continue;
+        const lines = autoLines(src); if (!lines.length) continue;
+        writeFileSync(path.join(SITE, 'data/biz', f), JSON.stringify({ corp: src.corp, y: src.y, n: src.n, summary: lines, auto: 1 })); na++;
+      }
+    }
+    console.log('[사업의 내용] 자동 발췌', na, '종목');
+  } catch (e) { console.log('[사업의 내용] 자동 발췌 오류', e.message); }
   try { mkdirSync(path.join(SITE, 'data/macro'), { recursive: true }); writeFileSync(path.join(SITE, 'data/macro/photo.json'), readFileSync(path.join(ROOT, 'app', 'macro_photo.json'))); } catch (e) {}
   try { console.log('거시지표 날짜', exportBreadth(SITE)); } catch (e) { console.log('거시지표 내보내기 오류', e.message); }
   try { console.log('종목검색 파일', exportSearch(SITE)); } catch (e) { console.log('종목검색 내보내기 오류', e.message); }

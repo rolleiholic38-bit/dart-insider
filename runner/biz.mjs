@@ -130,8 +130,9 @@ async function main() {
   // 앱 카드에 나온 종목(최근 1년치 결과)
   const shown = new Set(), res = ctx.store_('result'), from = ctx.ymdShift_(ctx.ymd_(new Date()), -366);
   for (const k of G.sheetKeys('result')) { if (!/^r:\d{8}$/.test(k) || k.slice(2) < from) continue; ((res.get(k) || {}).items || []).forEach(i => { if (i.code) shown.add(i.code); }); }
-  const list = (meta.list || []).filter(x => only.length ? only.includes(x[0]) : shown.has(x[0]));
-  console.log(`[사업의 내용] 대상 종목 ${list.length}개 (앱 카드에 나온 종목 ${shown.size}개)`);
+  const ALL = process.env.BIZ_ALL === '1'; // 전 종목(종목검색에 있는 모든 종목)
+  const list = (meta.list || []).filter(x => only.length ? only.includes(x[0]) : ALL ? true : shown.has(x[0]));
+  console.log(`[사업의 내용] 대상 종목 ${list.length}개 (앱 카드에 나온 종목 ${shown.size}개${ALL ? ' · 전 종목' : ''})`);
   const lastYear = Number(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy')) - 1;
   let dart = 0;
   const reqs = [], info = {};
@@ -226,3 +227,4 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   }
   await main();
 }
+

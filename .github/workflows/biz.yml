@@ -9,6 +9,10 @@ on:
         description: '특정 종목만(종목코드, 쉼표로). 비우면 시가총액 큰 순서로'
         required: false
         default: ''
+      all:
+        description: '전 종목(종목검색의 모든 종목)이면 1'
+        required: false
+        default: ''
       limit:
         description: '이번에 요약할 종목 수(비우면 1000)'
         required: false
@@ -42,6 +46,7 @@ jobs:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           BIZ_CODES: ${{ github.event.inputs.codes }}
           BIZ_LIMIT: ${{ github.event.inputs.limit }}
+          BIZ_ALL: ${{ github.event.inputs.all }}
       - name: 뽑은 원문 저장(저장소에 올림)
         if: always()
         run: |

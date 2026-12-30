@@ -402,7 +402,7 @@ function compact(d) {
   if (d.t === 'plan') return { pv: d.v, pl: { c: d.c, typ: d.typ || '', q: d.q || null, per: d.per || '', who: (d.who || []).slice(0, 4), amt: d.amt || null } };
   const o = { l: (d.l || []).filter(l => !(l.c === 'B' && /(선택권|청구권|행사|인수권|전환)/.test(l.r || ''))).map(l => ({ c: l.c, d: l.d, w: l.w, q: l.q, p: l.p, b: l.b })), r1: 1 };
   if (d.fund && d.fund.loan) o.f = d.fund;
-  if (d.pp) o.pp = 1;
+  if (d.pp) o.pp = d.pp;
   if (d.t === 'big') { o.rv = 1; if (d.ratio) o.ratio = d.ratio; }
   return o;
 }

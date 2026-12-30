@@ -370,7 +370,9 @@ function grouped(src) {
     // 둘 다 이름이 적혀 있으면 이름((주)·주식회사·띄어쓰기 무시)도 같아야 합니다.
     const pk = w => String(w || '').replace(/\s+/g, '').replace(/주식회사|\(주\)|㈜/g, '').toLowerCase();
     const ABC = { a: '에이', b: '비', c: '씨', d: '디', e: '이', f: '에프', g: '지', h: '에이치', i: '아이', j: '제이', k: '케이', l: '엘', m: '엠', n: '엔', o: '오', p: '피', q: '큐', r: '알', s: '에스', t: '티', u: '유', v: '브이', w: '더블유', x: '엑스', y: '와이', z: '지' };
-    const nm = (a, b) => pk(a) === pk(b) || (/[a-z]/.test(pk(a) + pk(b)) && pk(a).replace(/(inc|corp|co|ltd|holdings?)\.?/g, '').replace(/[.,&]/g, '').replace(/[a-z]/g, c => ABC[c]) === pk(b).replace(/(inc|corp|co|ltd|holdings?)\.?/g, '').replace(/[.,&]/g, '').replace(/[a-z]/g, c => ABC[c])); // LS전선 = 엘에스전선(주)
+    const ko = w => pk(w).replace(/(inc|corp|co|ltd|holdings?)\.?/g, '').replace(/&/g, '앤').replace(/[.,]/g, '').replace(/[a-z]/g, c => ABC[c]);
+    const bare = w => pk(w).replace(/재단법인|사단법인|유한책임회사|유한회사|합자회사|\(유\)|\(재\)|\(사\)/g, '');
+    const nm = (a, b) => pk(a) === pk(b) || (bare(a) && bare(a) === bare(b)) || (/[a-z]/.test(pk(a) + pk(b)) && ko(a) === ko(b)); // LS전선 = 엘에스전선(주), 재단법인 삼익문화재단 = 삼익문화재단
     const dn = d => Date.UTC(+String(d).slice(0, 4), +String(d).slice(4, 6) - 1, +String(d).slice(6, 8)) / 864e5;
     const tx = new Map(); // 키 → { n, l, person, named, item, items }
     let seq = 0;

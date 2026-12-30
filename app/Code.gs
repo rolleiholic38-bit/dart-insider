@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-30 v56';
+var APP_VERSION = '12-30 v57';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -773,10 +773,13 @@ function priceFn_(px, fallback) { var f = function (d) { return closeOn_(px, d) 
 // 같은 사람으로 볼 이름: (주)·주식회사·띄어쓰기 무시하고 같거나, 세 글자 이상에서 한 글자만 다름(공시 오타: 성창기업지주 (주)선앤엘/(주)선앨엘)
 // 영문 약자를 한글 읽기로(LS전선 = 엘에스전선(주), DB = (주)DB Inc.): 회사 이름 비교에만 씁니다.
 var ABC_ = { a: '에이', b: '비', c: '씨', d: '디', e: '이', f: '에프', g: '지', h: '에이치', i: '아이', j: '제이', k: '케이', l: '엘', m: '엠', n: '엔', o: '오', p: '피', q: '큐', r: '알', s: '에스', t: '티', u: '유', v: '브이', w: '더블유', x: '엑스', y: '와이', z: '지' };
-function nameKo_(s) { return personKey_(s).replace(/(inc|corp|co|ltd|limited|corporation|holdings?)\.?/g, '').replace(/[.,&]/g, '').replace(/[a-z]/g, function (c) { return ABC_[c]; }); }
+function nameKo_(s) { return personKey_(s).replace(/(inc|corp|co|ltd|limited|corporation|holdings?)\.?/g, '').replace(/&/g, '앤').replace(/[.,]/g, '').replace(/[a-z]/g, function (c) { return ABC_[c]; }); }
+// 법인 형태 낱말(재단법인·유한회사 등)은 비교에서 뺍니다(재단법인 삼익문화재단 = 삼익문화재단, 킬링턴 유한회사 = 킬링턴).
+function bareName_(s) { return personKey_(s).replace(/재단법인|사단법인|유한책임회사|유한회사|합자회사|합명회사|\(유\)|\(재\)|\(사\)|\(합\)/g, ''); }
 function nameNear_(a, b) {
   var x = personKey_(a), y = personKey_(b);
   if (x === y) return true;
+  if (x && y && bareName_(a) && bareName_(a) === bareName_(b)) return true;
   if (x && y && /[a-z]/.test(x + y) && nameKo_(a) === nameKo_(b)) return true;
   // 조합·펀드·회사 이름이 줄여 적힌 경우(인터베스트 ↔ 인터베스트딥테크투자조합, …사모투자 ↔ …사모투자합자회사): 네 글자 이상이 다른 이름의 앞부분이면 같은 곳
   if (x && y && Math.min(x.length, y.length) >= 4 && (x.indexOf(y) === 0 || y.indexOf(x) === 0) && /조합|펀드|투자|회사|주식회사|\(주\)|㈜|홀딩스|유한/.test(a + b)) return true;
@@ -1338,7 +1341,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 28; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 29; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

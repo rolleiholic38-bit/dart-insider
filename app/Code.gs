@@ -247,7 +247,7 @@ function runRefresh_(ymd, budget) {
 }
 
 var PV_PLAN = 7; // 거래계획보고서 해석 버전 (7: '직전 6개월 세부거래내역' 표를 계획으로 읽지 않음)
-var PV_BIG = 5; // 5: 변동 전 '-'·비고 칸 사유
+var PV_BIG = 6; // 5: 변동 전 '-'·비고 칸 사유 · 6: 검증에서 신규선임·임원퇴임·신규상장 줄 건너뜀
 var PV_MX = 4;  // 최대주주등소유주식변동신고서 해석 버전(표 맨 위 성명 읽기)
 function docVer_(t) { return t === 'chg' ? PV_CHG : t === 'plan' ? PV_PLAN : t === 'big' ? PV_BIG : t === 'mx' ? PV_MX : PV; }
 function needDoc_(d) { return !d || (d.err ? d.err < 3 : d.v !== docVer_(d.t)); }

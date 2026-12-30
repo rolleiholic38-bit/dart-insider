@@ -59,7 +59,7 @@ export function searchStep(ctx, deadline) {
     meta.r1Done = meta.r1Done || {};
     meta.list.forEach(x => { if (meta.built[x[1]] && (!meta.trDone[x[1]] || !meta.r1Done[x[1]])) push(x[1]); }); // 자사주 목록·선택권 행사 구분이 없는 예전 완료 종목
     meta.fpDone = meta.fpDone || {};
-    if (meta.fpV !== 2) { meta.fpDone = {}; meta.fpV = 2; } // 차입금 표(사람별 + 대출 목록)를 다시 읽기
+    if (meta.fpV !== 3) { meta.fpDone = {}; meta.fpV = 3; } // 차입금 표(사람별 + 대출 목록)를 다시 읽기
     meta.list.forEach(x => { if (meta.built[x[1]] && !meta.fpDone[x[1]]) push(x[1]); }); // 차입금 표를 사람별로 다시 읽을 완료 종목
     meta.plDone = meta.plDone || {};
     if (meta.plV !== ctx.PV_PLAN) { meta.plDone = {}; meta.plV = ctx.PV_PLAN; } // 거래계획 해석이 바뀌면 다시 읽기

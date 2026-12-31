@@ -931,7 +931,7 @@ function drawFlow() {
     <div style="overflow-x:auto"><table class="st ft"><tr class="sub"><td>일자</td>${C.map(c => `<td>${esc(c)}</td>`).join('')}</tr>
     <tr style="font-weight:700"><td>${n}일 누적</td>${sum.map(cell).join('')}</tr>
     ${f.v.slice(0, n).map((r, i) => `<tr><td>${d8(f.d[i])}</td>${C.map((_, k) => cell(r[k] || 0)).join('')}</tr>`).join('')}</table></div>
-    <div class="msg">자료: KRX 정보데이터시스템 투자자별 거래실적(그날 18시 30분 넘어서 채워져요). 외국인은 기타외국인을 더한 값, 연기금등은 국가·지자체를 포함해요.</div>`;
+    <div class="msg">자료: KRX 정보데이터시스템 투자자별 거래실적(그날 18시 30분 넘어서 채워져요). 연기금등은 HTS의 연기금과 국가를 합친 값이에요(KRX가 둘을 나누지 않아요). 내외국인은 국내에 사는 외국인이에요.</div>`;
 }
 $('schB').addEventListener('change', ev => { if (ev.target.id === 'flowN') { flowN = +ev.target.value; drawFlow(); } });
 let sDesc = null;

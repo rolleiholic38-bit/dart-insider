@@ -458,8 +458,8 @@ if (process.argv[2] && existsSync(process.argv[2])) {
   const acc = {};
   F.addRows(acc, [{ ISU_SRT_CD: '005930', NETBID_TRDVAL: '-160,757,874,500' }], 6);
   F.addRows(acc, [{ ISU_SRT_CD: '005930', NETBID_TRDVAL: '1,000,000' }, { ISU_SRT_CD: '389260', NETBID_TRDVAL: '-43,000,000' }], 1);
-  F.addRows(acc, [{ ISU_SRT_CD: '005930', NETBID_TRDVAL: '2,500,000' }], 1);
-  ok('수급: 사모 -160,758백만, 외국인 두 줄 합 3.5백만', Math.round(acc['005930'][6]) === -160758 && acc['005930'][1] === 3.5 && acc['389260'][1] === -43 && F.COLS[6] === '사모', acc);
+  F.addRows(acc, [{ ISU_SRT_CD: '005930', NETBID_TRDVAL: '2,500,000' }], 11);
+  ok('수급: 사모 -160,758백만, 외국인과 내외국인(기타외국인)은 따로(HTS와 같게)', Math.round(acc['005930'][6]) === -160758 && acc['005930'][1] === 1 && acc['005930'][11] === 2.5 && acc['389260'][1] === -43 && F.COLS[6] === '사모' && F.COLS[11] === '내외국인', acc);
 }
 console.log(`회귀 테스트 ${pass}개 통과, ${fail}개 실패`);
 if (fail) process.exit(1);

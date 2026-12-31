@@ -12,9 +12,10 @@ const HD = {
   Referer: 'https://data.krx.co.kr/contents/MDC/MDI/mdiLoader/index.cmd?menuId=MDC0201020303',
   'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'
 };
-// 칸 순서(앱 표와 같음): 개인, 외국인(기타외국인 포함), 기관계, 금융투자, 보험, 투신, 사모, 은행, 기타금융, 연기금등, 기타법인
-export const COLS = ['개인', '외국인', '기관계', '금융투자', '보험', '투신', '사모', '은행', '기타금융', '연기금등', '기타법인'];
-const TYPES = [['8000', 0], ['9000', 1], ['9001', 1], ['7050', 2], ['1000', 3], ['2000', 4], ['3000', 5], ['3100', 6], ['4000', 7], ['5000', 8], ['6000', 9], ['7100', 10]];
+// 칸 순서(앱 표와 같음, HTS 종목별투자자와 같은 순서): 개인, 외국인, 기관계, 금융투자, 보험, 투신, 사모, 은행, 기타금융, 연기금등, 기타법인, 내외국인(기타외국인)
+export const COLS = ['개인', '외국인', '기관계', '금융투자', '보험', '투신', '사모', '은행', '기타금융', '연기금등', '기타법인', '내외국인'];
+const TYPES = [['8000', 0], ['9000', 1], ['7050', 2], ['1000', 3], ['2000', 4], ['3000', 5], ['3100', 6], ['4000', 7], ['5000', 8], ['6000', 9], ['7100', 10], ['9001', 11]];
+const VER = 2; // 칸이 바뀌면 올려서 지난 날을 다시 받습니다
 const KEEP = 60; // 종목마다 최근 60거래일
 const log = (...a) => console.log('[수급]', ...a);
 const rj = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch (e) { return d; } };
@@ -71,7 +72,7 @@ export async function flowStep(deadline) {
     if (y === today && hm < 1830) continue;
     days.push(y);
   }
-  const have = new Set(readdirSync(DIR).filter(f => /^\d{8}\.json$/.test(f)).map(f => f.slice(0, 8)));
+  const have = new Set(readdirSync(DIR).filter(f => /^\d{8}\.json$/.test(f)).map(f => f.slice(0, 8)).filter(y => { const j = rj(path.join(DIR, y + '.json'), {}); return j.h || j.ver === VER; }));
   let trade = [...have].filter(y => !rj(path.join(DIR, y + '.json'), {}).h).length, got = 0;
   for (const y of days) {
     if (Date.now() > deadline || trade >= KEEP + 2) break;
@@ -79,7 +80,7 @@ export async function flowStep(deadline) {
     const r = await fetchDay(y);
     if (!r) { log(y, '받기 실패, 다음에 다시'); break; }
     if (!r.rows && y === today && hm < 2000) continue; // 오늘 값이 아직 안 나온 것일 수 있어 휴장일로 적지 않음
-    writeFileSync(path.join(DIR, y + '.json'), JSON.stringify(r.rows ? { d: y, v: r.v } : { d: y, h: 1 }));
+    writeFileSync(path.join(DIR, y + '.json'), JSON.stringify(r.rows ? { d: y, ver: VER, v: r.v } : { d: y, h: 1 }));
     if (r.rows) { trade++; got++; }
     log(y, r.rows ? `${Object.keys(r.v).length}종목` : '휴장일');
   }
@@ -95,7 +96,7 @@ export function exportFlow(site) {
   const fs = readdirSync(DIR).filter(f => /^\d{8}\.json$/.test(f)).sort().reverse();
   const by = new Map(); const ds = [];
   for (const f of fs) {
-    const j = rj(path.join(DIR, f), null); if (!j || j.h || !j.v) continue;
+    const j = rj(path.join(DIR, f), null); if (!j || j.h || !j.v || j.ver !== VER) continue;
     if (ds.length >= KEEP) break; ds.push(j.d);
     Object.entries(j.v).forEach(([c, v]) => { let o = by.get(c); if (!o) by.set(c, o = { d: [], v: [] }); o.d.push(j.d); o.v.push(v); });
   }

@@ -6,9 +6,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 async function probe() {
   const f = path.join(HERE, 'probe.txt'); if (!existsSync(f)) return;
   for (const line of readFileSync(f, 'utf8').split(/\n/).map(x => x.trim()).filter(x => x && !x.startsWith('#'))) {
-    const [url, ...keys] = line.split(/\s+/);
+    let [url, ...keys] = line.split(/\s+/); let body = null;
+    if (url === 'POST') { url = keys.shift(); body = keys.shift(); }
     try {
-      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36', Referer: new URL(url).origin + '/' } });
+      const hd = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36', Referer: /krx/.test(url) ? 'https://data.krx.co.kr/contents/MDC/MDI/mdiLoader/index.cmd?menuId=MDC0201020303' : new URL(url).origin + '/' };
+      if (body) hd['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
+      const r = await fetch(url, body ? { method: 'POST', headers: hd, body } : { headers: hd });
       const t = await r.text();
       console.log('[probe]', r.status, t.length, url, '→', r.url);
       const txt = t.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');

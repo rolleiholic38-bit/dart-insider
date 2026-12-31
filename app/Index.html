@@ -892,13 +892,16 @@ async function suggest() {
   box.innerHTML = hit.length ? hit.slice(0, 12).map(([, x]) => `<button role="option" data-sc="${esc(x[1])}" data-nm="${esc(x[0])}"><span>${esc(x[0])} <span class="sub">${esc(x[1])}</span></span><span class="sub">${esc(x[2] || '')}${x[3] ? '' : ' · 모으는 중'}</span></button>`).join('')
     : '<div class="msg">맞는 종목이 없어요.</div>';
 }
+/* 시가총액(억원): 종목검색 목록(네이버 시가총액 순위, 매일 갱신) */
+function capOf(sc) { const x = sIdx && sIdx.list ? sIdx.list.find(y => y[1] === sc) : null; return x && x[4] ? x[4] : null; }
+function capLine(sc) { const c = capOf(sc); return c ? `<div class="kv" style="font-size:15px">시가총액 <b>${won(c * 1e8)}</b> <span class="sub">네이버 시가총액, 매일 갱신</span></div>` : ''; }
 async function openStock(sc, nm, pre) {
   const tok = ++dlgTok;
   $('qs').hidden = true; $('q').blur();
   $('schT').textContent = nm + ' 3년 주가·내부자 거래';
   $('schB').innerHTML = '<div class="msg">불러오는 중…</div>';
   if ($('sch').showModal) $('sch').showModal(); else $('sch').setAttribute('open', '');
-  const s = pre || await getJson('data/s/' + sc + '.json');
+  const [s] = await Promise.all([pre || getJson('data/s/' + sc + '.json'), loadIdx().catch(() => null)]);
   if (tok !== dlgTok) return;
   if (!s) { $('schB').innerHTML = '<div class="msg">이 종목 자료를 아직 만들지 못했어요. 조금 뒤 다시 찾아 주세요.</div>'; return; }
   const KIND = { B: ['매수', 'color:var(--acc)'], S: ['매도', 'color:#2f6fde'], G: ['증여', 'color:var(--gift)'], T: ['자사주', 'color:var(--tr)'] };
@@ -908,7 +911,7 @@ async function openStock(sc, nm, pre) {
     <td>${e.c === 'R' ? ratioTxt(e) : `<b style="${KIND[e.c][1]}">${KIND[e.c][0]}</b> ${e.q ? sh(e.q) : ''}${e.x > 1 ? ` <span class="sub">(${sh(e.u)}×${e.x}건)</span>` : ''}`}${e.p ? '<br><span class="sub">@' + Math.round(e.p).toLocaleString('ko-KR') + '</span>' : ''}<br><span class="sub">${esc(e.src)}</span></td>
     <td class="n">${e.c === 'R' ? '' : won(e.amt)}${e.est ? '<span class="est">*</span>' : ''}${e.pbad ? '<br><span class="sub">원문 단가 확인 필요 · 종가로 추정</span>' : ''}${e.loan ? `<br><span class="lo">${e.amt && e.loan >= e.amt * 0.98 ? '(전액 차입)' : `(차입 ${won(e.loan)}${e.amt ? ' · 매수의 ' + Math.round(e.loan / e.amt * 100) + '%' : ''})`}</span>` : ''}${e.loan && e.lenders && e.lenders.length ? '<br><span class="sub">' + esc(e.lenders.join(', ')) + '</span>' : ''}</td></tr>`).join('');
   const wait = !s.ready ? `<div class="kv est" style="font-size:14px;margin:4px 0 8px"><b>내부자 공시를 아직 다 읽지 못한 종목이에요${s.all ? ` (${s.done}/${s.all}건 읽음)` : ''}.</b> 지금 보이는 막대와 표는 일부이고, 매수·매도·증여가 없다는 뜻이 아니에요. 시가총액이 큰 종목부터 차례로 채우는 중이에요.${sIdx && sIdx.total ? ` (현재 ${sIdx.ready}/${sIdx.total}종목 완료)` : ''}</div>` : '';
-  $('schB').innerHTML = `<div class="kv" style="display:flex;gap:6px;flex-wrap:wrap"><button data-pfsc="${esc(sc)}" data-nm="${esc(nm)}">종목설명 보기</button></div>${s.ready ? `<div class="kv">${s.mkt ? esc(s.mkt) + ' · ' : ''}최근 3년 매수 <b>${won(s.buy)}</b> · 매도 <b>${won(s.sell)}</b> · 증여 <b>${won(s.gift)}</b>${s.loan ? ` · <span class="lo">차입금 매수 ${won(s.loan)}</span>` : ''}</div>${(s.loanLim || []).length ? `<div class="kv" style="color:var(--loan)">차입 한도(차입 계약 합계): ${s.loanLim.map(L => `${esc(L.w)} <b>${won(L.amt)}</b>${L.n > 1 ? ' (' + L.n + '건)' : ''}${L.lenders.length ? ' · ' + esc(L.lenders.slice(0, 2).join(', ')) : ''}${L.per ? ' · ' + esc(L.per) : ''}`).join(' / ')}</div>` : ''}` : ''}
+  $('schB').innerHTML = `<div class="kv" style="display:flex;gap:6px;flex-wrap:wrap"><button data-pfsc="${esc(sc)}" data-nm="${esc(nm)}">종목설명 보기</button></div>${capLine(sc)}${s.ready ? `<div class="kv">${s.mkt ? esc(s.mkt) + ' · ' : ''}최근 3년 매수 <b>${won(s.buy)}</b> · 매도 <b>${won(s.sell)}</b> · 증여 <b>${won(s.gift)}</b>${s.loan ? ` · <span class="lo">차입금 매수 ${won(s.loan)}</span>` : ''}</div>${(s.loanLim || []).length ? `<div class="kv" style="color:var(--loan)">차입 한도(차입 계약 합계): ${s.loanLim.map(L => `${esc(L.w)} <b>${won(L.amt)}</b>${L.n > 1 ? ' (' + L.n + '건)' : ''}${L.lenders.length ? ' · ' + esc(L.lenders.slice(0, 2).join(', ')) : ''}${L.per ? ' · ' + esc(L.per) : ''}`).join(' / ')}</div>` : ''}` : ''}
     ${wait}
     ${s.trN ? `<div class="kv">자사주 취득결정·신탁계약 <b style="color:var(--tr)">${s.trN}건</b>${s.tr ? ' · <b>' + won(s.tr) + '</b>' : ''}</div>` : ''}
     ${planBox(s.plans = (s.plans || []).filter(p => !p.done))}
@@ -1102,7 +1105,7 @@ function drawSector(j) {
   // 휴대폰 폭에서 칸이 겹치지 않게 표 대신 두 줄: 윗줄 이름·현재가·등락률, 아랫줄 거래대금·외국인·기관·개인
   const sg = (v, t) => `${t} <span class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${eok(v)}</span>`;
   const row = x => `<div class="srow"><div class="l1"><button data-secsc="${esc(x.c)}" data-nm="${esc(x.nm)}">${esc(x.nm)}</button>${today.has(x.c) ? '<span class="tag">오늘 공시</span>' : ''}<span class="px">${x.px != null ? x.px.toLocaleString('ko-KR') : ''}</span>${pc(x.r)}</div>
-    <div class="l2">${x.val != null ? '거래대금 ' + eok(x.val).replace('+', '') : ''}${x.q ? ' · ' + sg(x.q[1], '외국인') + ' · ' + sg(x.q[0], '기관') + ' · ' + sg(x.q[2], '개인') : ''}</div></div>`;
+    <div class="l2">${x.mv ? '시총 ' + eok(x.mv * 1e8).replace('+', '') + ' · ' : ''}${x.val != null ? '거래대금 ' + eok(x.val).replace('+', '') : ''}${x.q ? ' · ' + sg(x.q[1], '외국인') + ' · ' + sg(x.q[0], '기관') + ' · ' + sg(x.q[2], '개인') : ''}</div></div>`;
   const grp = g => `<div class="secg"><button data-secg="${esc(g.no)}" aria-expanded="${secOpen.has(g.no)}"><span class="nm">${esc(g.nm)}</span>${pc(g.r)}<span class="sub">▲${g.up} ▼${g.dn}</span></button>
     ${g.qn ? `<div class="sub" style="margin:-6px 0 8px">${sg(g.qf, '외국인')} · ${sg(g.qi, '기관')} · ${sg(g.qp, '개인')}</div>` : ''}
     ${secOpen.has(g.no) ? `<div class="slist">${g.S.map(row).join('')}</div>` : ''}</div>`;

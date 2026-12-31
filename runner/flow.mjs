@@ -101,5 +101,7 @@ export function exportFlow(site) {
   }
   const o = path.join(site, 'data/flow'); mkdirSync(o, { recursive: true });
   for (const [c, x] of by) writeFileSync(path.join(o, c + '.json'), JSON.stringify({ c: COLS, last: ds[0], d: x.d, v: x.v }));
+  // 대조용: runner/debug.txt에 적힌 종목은 최근 12거래일을 로그에 찍습니다
+  try { readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'debug.txt'), 'utf8').split(/\s+/).filter(c => by.has(c)).forEach(c => { const x = by.get(c); x.d.slice(0, 12).forEach((d, i) => log('대조', c, d, COLS.map((k, j) => k + ' ' + x.v[i][j]).join(' '))); }); } catch (e) {}
   return by.size + '종목 ' + ds.length + '거래일';
 }

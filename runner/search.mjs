@@ -61,6 +61,8 @@ export function searchStep(ctx, deadline) {
     meta.fpDone = meta.fpDone || {};
     if (meta.fpV !== 3) { meta.fpDone = {}; meta.fpV = 3; } // 차입금 표(사람별 + 대출 목록)를 다시 읽기
     meta.list.forEach(x => { if (meta.built[x[1]] && !meta.fpDone[x[1]]) push(x[1]); }); // 차입금 표를 사람별로 다시 읽을 완료 종목
+    meta.tvDone = meta.tvDone || {}; // 시간외매매(+)를 매수로 다시 읽을 완료 종목(종목검색 3년 자료)
+    meta.list.forEach(x => { if (meta.built[x[1]] && !meta.tvDone[x[1]]) push(x[1]); });
     meta.plDone = meta.plDone || {};
     if (meta.plV !== ctx.PV_PLAN) { meta.plDone = {}; meta.plV = ctx.PV_PLAN; } // 거래계획 해석이 바뀌면 다시 읽기
     ['126730', '071050'].forEach(sc => { const x = meta.list.find(y => y[0] === sc); if (x && !meta.plDone[x[1]]) push(x[1]); }); // 사용자가 물어본 종목 먼저
@@ -74,7 +76,7 @@ export function searchStep(ctx, deadline) {
       const res = buildCompany(ctx, meta, x, today, () => left() > 45000 && quotaOk());
       stat.docs += res.read;
       if (res.touched) changed.add(x[0]);
-      if (res.full) { if (!meta.built[cc]) stat.built++; meta.built[cc] = 1; meta.r1Done = meta.r1Done || {}; meta.r1Done[cc] = 1; meta.fpDone = meta.fpDone || {}; meta.fpDone[cc] = 1; if (res.plFull) meta.plDone[cc] = 1; delete meta.dirty[cc]; }
+      if (res.full) { if (!meta.built[cc]) stat.built++; meta.built[cc] = 1; meta.r1Done = meta.r1Done || {}; meta.r1Done[cc] = 1; meta.fpDone = meta.fpDone || {}; meta.fpDone[cc] = 1; if (res.plFull) meta.plDone[cc] = 1; meta.tvDone[cc] = 1; delete meta.dirty[cc]; }
       save();
     }
   } catch (e) {
@@ -353,7 +355,8 @@ function buildCompany(ctx, meta, x, today, ok) {
   // 기관 대량보유보고서는 보유비율을 담은 해석(rv)이 있어야 합니다
   const needBig = r => { const d = co.docs[r.n]; return d && !d.err && ((r.k === 'big' && ctx.isInst_(r.f) && !d.rv) || (!d.r1 && (d.l || []).some(l => l.c === 'B')) || (d.f && d.f.loan && d.f.lv !== 2)); }; // 차입금 표를 사람별로 다시 읽을 것 // 예전 해석 중 다시 볼 것
   const needPl = r => { const d = co.docs[r.n]; return r.k === 'plan' && d && !d.err && d.pv !== ctx.PV_PLAN; }; // 예전 방식으로 읽은 거래계획
-  const need = co.rows.filter(r => (r.k !== 'plan' ? r.d >= since : r.d >= planFrom) && (needD(co.docs[r.n]) || needBig(r) || needPl(r)));
+  const needTv = r => { const d = co.docs[r.n]; return (r.k === 'own' || r.k === 'big') && d && !d.err && !d.tv; }; // 시간외매매(+)를 매수로 못 읽던 예전 해석
+  const need = co.rows.filter(r => (r.k !== 'plan' ? r.d >= since : r.d >= planFrom) && (needD(co.docs[r.n]) || needBig(r) || needPl(r) || needTv(r)));
   // 오늘 목록 쪽에서 이미 읽은 원문은 다시 받지 않습니다(매도 줄까지 담긴 해석일 때만).
   const ds = ctx.store_('docs');
   const rest = [];
@@ -401,7 +404,7 @@ function planDiff(name, r, old, nw) {
 }
 function compact(d) {
   if (d.t === 'plan') return { pv: d.v, pl: { c: d.c, typ: d.typ || '', q: d.q || null, per: d.per || '', who: (d.who || []).slice(0, 4), amt: d.amt || null } };
-  const o = { l: (d.l || []).filter(l => !(l.c === 'B' && /(선택권|청구권|행사|인수권|전환)/.test(l.r || ''))).map(l => ({ c: l.c, d: l.d, w: l.w, q: l.q, p: l.p, b: l.b })), r1: 1 };
+  const o = { l: (d.l || []).filter(l => !(l.c === 'B' && /(선택권|청구권|행사|인수권|전환)/.test(l.r || ''))).map(l => ({ c: l.c, d: l.d, w: l.w, q: l.q, p: l.p, b: l.b })), r1: 1, tv: 1 }; // tv 1: 시간외매매(+/-)도 매수·매도로 읽은 해석
   if (d.fund && d.fund.loan) o.f = d.fund;
   if (d.pp) o.pp = d.pp;
   if (d.t === 'big') { o.rv = 1; if (d.ratio) o.ratio = d.ratio; }

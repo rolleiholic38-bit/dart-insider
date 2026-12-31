@@ -358,7 +358,7 @@ function card(it) {
 // 같은 회사 공시를 보고자가 2명 이상이면 한 카드로 묶습니다(군집매수·군집증여).
 // 같은 거래가 본인·최대주주(회사)·특별관계자 공시에 여러 번 실려도, 거래 줄을 "종류·날짜·수량"으로 묶어 한 번만 셉니다.
 // 이름이 적힌 줄이 있으면 그 사람의 거래로, 이름이 없으면 그 공시를 낸 사람(회사)의 거래로 봅니다.
-const lineKind = l => { const r = String(l.r || ''); if (/수증|증여/.test(r)) return /수증|\(\+\)/.test(r) ? 'GI' : 'GO'; if (/매수|매입/.test(r)) return 'B'; return null; };
+const lineKind = l => { const r = String(l.r || ''); if (/수증|증여/.test(r)) return /수증|\(\+\)/.test(r) ? 'GI' : 'GO'; if (/매수|매입/.test(r)) return 'B'; if (/매매/.test(r) && !/신탁|위탁|계약/.test(r) && /\(\s*\+\s*\)/.test(r)) return 'B'; return null; }; // 시간외매매(+)도 매수(씨아이테크·잉크테크)
 function grouped(src) {
   const by = new Map();
   src.forEach(i => { const k = (i.cc || i.corp) + (i.inst ? '|inst|' + i.rcept : ''); if (!by.has(k)) by.set(k, []); by.get(k).push(i); });

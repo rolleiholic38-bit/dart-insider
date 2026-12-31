@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-30 v58';
+var APP_VERSION = '12-31 v59';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -253,7 +253,7 @@ function docVer_(t) { return t === 'chg' ? PV_CHG : t === 'plan' ? PV_PLAN : t =
 function needDoc_(d) { return !d || (d.err ? d.err < 3 : d.v !== docVer_(d.t) || stalePx_(d)); }
 // 단가 칸 "취득 1,023"·"2,567.5( )"를 못 읽던 예전 해석: 단가 없는 매수·매도 줄이 있는 소유보고·대량보유는 한 번 다시 읽습니다(pp 2).
 function stalePx_(d) {
-  if (!d || d.err || d.pp === 2 || (d.t !== 'own' && d.t !== 'big')) return false;
+  if (!d || d.err || d.pp >= 3 || (d.t !== 'own' && d.t !== 'big')) return false;
   if ((d.l || []).some(function (l) { return (l.c === 'B' || l.c === 'S') && !l.p; })) return true;
   // "시간외매매(+)"처럼 매수·매도로 못 읽고 남긴 줄이 있던 공시도 한 번 다시 읽습니다.
   return !!(d.chk && d.chk.src && d.chk.src.X > 0);
@@ -1082,7 +1082,7 @@ function parseDoc_(reportNm, xml) {
   var k = kindOf_(reportNm) || 'own';
   var out = k === 'plan' ? parsePlan_(tables_(xml), xml) : parseOwn_(tables_(xml), k);
   out.v = docVer_(k);
-  out.pp = 2; // 1: 단가 칸 두 줄을 따로 읽는 해석 · 2: '취득 1,023'·소수점 단가
+  out.pp = 3; // 1: 단가 칸 두 줄을 따로 읽는 해석 · 2: '취득 1,023'·소수점 단가 · 3: 검증의 다른 방식도 시간외매매(+/-)를 매수·매도로
   try { out.chk = verifyDoc_(k, xml, out); } catch (e) { out.chk = { err: String(e && e.message || e).slice(0, 80) }; }
   return out;
 }
@@ -1129,6 +1129,8 @@ function reasonKind_(r) {
   if (/증여/.test(r)) return /\(\+\)/.test(r) ? 'GI' : 'GO';
   if (/(매수|매입)/.test(r)) return NOTBUY_RE.test(r) ? 'X' : 'B';
   if (/(매도|처분)/.test(r) && !/(소각|반환|상환|담보|대여|합병|분할|교환|전환)/.test(r)) return 'S';
+  // "시간외매매(+)"·"장외매매(-)"처럼 방향만 적힌 매매: 앱 해석(parse)과 같게 (+)는 매수, (-)는 매도(잉크테크 김형웅 60,000주)
+  if (/매매/.test(r) && !/(신탁|위탁|계약)/.test(r) && !NOTBUY_RE.test(r)) return /\(\s*[\-－]\s*\)/.test(r) ? 'S' : /\(\s*\+\s*\)/.test(r) ? 'B' : 'X';
   return 'X';
 }
 function verifyDoc_(k, xml, parsed) {

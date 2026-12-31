@@ -121,7 +121,7 @@ function debugItem(ctx, ymd, code) {
     const sc = (corp.get('c:' + it.cc) || {}).s || code, since = ctx.ymdShift_(ymd, -365);
     const mk = G.sheetKeys('corp').filter(k => k.startsWith('m:' + sc + ':')).sort().pop(), m = mk ? corp.get(mk) : {};
     const pk = G.sheetKeys('corp').filter(k => k.startsWith('px2:' + sc + ':')).sort().pop(), px = pk ? corp.get(pk) : null;
-    const ev = ctx.events_((y && y.l) || [], docs, ctx.priceFn_(px, m.price || null), false, true);
+    const ev = ctx.events_((y && y.l) || [], docs, ctx.priceFn_(px, m.price || null, sc), false, true);
     const o = { buy: 0, gift: 0, per: {} };
     ev.list.forEach(e => { if (!e.d || e.d < since || e.c === 'R') return; if (e.c === 'B') { o.buy += e.amt || 0; o.per[e.w] = (o.per[e.w] || 0) + (e.amt || 0); } else o.gift += e.amt || 0; });
     console.log('debug 1y', since, 'cap', m.cap, mk, 'buy', Math.round(o.buy), 'gift', Math.round(o.gift), 'per', JSON.stringify(o.per), 'done', ev.done, '/', ev.all);

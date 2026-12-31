@@ -42,6 +42,7 @@ header .dw span{position:absolute;left:10px;top:50%;transform:translateY(-50%);p
 .srow .l1 b{white-space:nowrap;min-width:64px;text-align:end}
 .srow .tag{background:var(--acc);color:#fff;border-radius:4px;padding:0 4px;font-size:11px;white-space:nowrap}
 .srow .l2{font-size:12px;color:var(--mute);margin-top:2px}
+.nw{white-space:nowrap}
 .up{color:#E24B4A}.dn{color:#185FA5}
 #schB table.ft{table-layout:auto;width:max-content;min-width:100%;font-size:12px;margin:0}
 #schB .ft td{padding:4px 6px;border-top:1px solid var(--line);border-bottom:0;text-align:end;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
@@ -1103,9 +1104,9 @@ function drawSector(j) {
     <select id="secS" aria-label="정렬"><option value="r"${secSort === 'r' ? ' selected' : ''}>등락률 순</option>${hasQ ? `<option value="q"${secSort === 'q' ? ' selected' : ''}>외국인+기관 순매수 순</option>` : ''}</select></div>
     <div class="msg" style="margin:4px 0">업종을 누르면 그 업종 종목이 나와요. 종목 이름을 누르면 상세 일정이 열려요. ${per ? '기간 등락률은 KRX 수정주가 기준이고, 업종 등락률은 지금 업종 종목을 시가총액으로 가중 평균한 값이에요. 순매수와 거래대금은 기간 합계예요(KRX).' : (hasQ ? '순매수는 그날 순매매 수량 × 현재가로 어림한 금액이에요. 자료: 네이버 증권.' : (j.fin ? '외국인·기관·개인 순매수는 받는 중이에요.' : '외국인·기관·개인 순매수는 장 마감 뒤(18시 넘어서) 채워져요.'))}${avail.length < 4 ? ' 기간은 수급 자료가 쌓이는 대로 5일, 20일, 60일이 생겨요.' : ''}</div>`;
   // 휴대폰 폭에서 칸이 겹치지 않게 표 대신 두 줄: 윗줄 이름·현재가·등락률, 아랫줄 거래대금·외국인·기관·개인
-  const sg = (v, t) => `${t} <span class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${eok(v)}</span>`;
+  const sg = (v, t) => `<span class="nw">${t} <span class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${eok(v)}</span></span>`;
   const row = x => `<div class="srow"><div class="l1"><button data-secsc="${esc(x.c)}" data-nm="${esc(x.nm)}">${esc(x.nm)}</button>${today.has(x.c) ? '<span class="tag">오늘 공시</span>' : ''}<span class="px">${x.px != null ? x.px.toLocaleString('ko-KR') : ''}</span>${pc(x.r)}</div>
-    <div class="l2">${x.mv ? '시총 ' + eok(x.mv * 1e8).replace('+', '') + ' · ' : ''}${x.val != null ? '거래대금 ' + eok(x.val).replace('+', '') : ''}${x.q ? ' · ' + sg(x.q[1], '외국인') + ' · ' + sg(x.q[0], '기관') + ' · ' + sg(x.q[2], '개인') : ''}</div></div>`;
+    <div class="l2">${[x.mv ? `<span class="nw">시총 ${won(x.mv * 1e8)}</span>` : '', x.val != null ? `<span class="nw">거래대금 ${eok(x.val).replace('+', '')}</span>` : ''].concat(x.q ? [sg(x.q[1], '외국인'), sg(x.q[0], '기관'), sg(x.q[2], '개인')] : []).filter(Boolean).join(' · ')}</div></div>`;
   const grp = g => `<div class="secg"><button data-secg="${esc(g.no)}" aria-expanded="${secOpen.has(g.no)}"><span class="nm">${esc(g.nm)}</span>${pc(g.r)}<span class="sub">▲${g.up} ▼${g.dn}</span></button>
     ${g.qn ? `<div class="sub" style="margin:-6px 0 8px">${sg(g.qf, '외국인')} · ${sg(g.qi, '기관')} · ${sg(g.qp, '개인')}</div>` : ''}
     ${secOpen.has(g.no) ? `<div class="slist">${g.S.map(row).join('')}</div>` : ''}</div>`;

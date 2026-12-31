@@ -142,9 +142,10 @@ export async function periodStep(deadline) {
     if (P.p[n] || days.length < n || Date.now() > deadline) continue;
     const acc = {}; let ok = true;
     for (const mkt of ['STK', 'KSQ']) {
-      const j = await krx({ bld: 'dbms/MDC/STAT/standard/MDCSTAT01602', locale: 'ko_KR', mktId: mkt, strtDd: days[n - 1], endDd: days[0], adjStkPrc_check: 'Y', adjStkPrc: '2', share: '1', money: '1' });
-      if (!j || !Array.isArray(j.output) || !j.output.length) { ok = false; break; }
-      parseFluc(j.output, acc);
+      const j = await krx({ bld: 'dbms/MDC/STAT/standard/MDCSTAT01602', locale: 'ko_KR', mktId: mkt, strtDd: days[n - 1], endDd: days[0], adjStkPrc_check: 'Y', adjStkPrc: '2' });
+      const rows = j && (j.OutBlock_1 || j.output);
+      if (!Array.isArray(rows) || !rows.length) { ok = false; log('기간 등락 응답', n, mkt, j ? JSON.stringify(j).slice(0, 300) : '없음'); break; }
+      parseFluc(rows, acc);
     }
     if (!ok) { log('기간 등락', n, '받기 실패, 다음에 다시'); continue; }
     // 기간 순매수(백만원): 수급 자료 n거래일 합 [기관계, 외국인, 개인]

@@ -297,5 +297,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     G.persist();
     const dates = exportSite(ctx);
     console.log('site dates', dates.join(','));
+    try { const { shots } = await import('./shot.mjs'); await shots(SITE); } catch (e) { console.log('[shot] 오류', e.message); }
   }
 }

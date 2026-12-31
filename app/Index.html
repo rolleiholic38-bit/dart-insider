@@ -34,12 +34,19 @@ header .dw span{position:absolute;left:10px;top:50%;transform:translateY(-50%);p
 .secg{border-bottom:1px solid var(--line)}
 .secg>button{display:flex;width:100%;gap:8px;align-items:center;border:0;border-radius:0;background:transparent;color:var(--ink);padding:10px 2px;min-height:44px;text-align:start}
 .secg>button .nm{flex:1;font-weight:700}
-.secg .st{width:100%;border-collapse:collapse;font-size:13px;margin:0 0 8px}
-.secg .st td{padding:5px 3px;border-top:1px solid var(--line);text-align:end;white-space:nowrap}
-.secg .st td:first-child{text-align:start;white-space:normal}
-.secg .st button{border:0;background:transparent;color:var(--ink);padding:0;min-height:0;text-align:start;font:inherit;text-decoration:underline}
+.slist{margin:0 0 8px}
+.srow{border-top:1px solid var(--line);padding:6px 2px}
+.srow .l1{display:flex;align-items:baseline;gap:8px}
+.srow .l1 button{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);padding:0;min-height:0;text-align:start;font:inherit;font-weight:700;text-decoration:underline;overflow-wrap:anywhere}
+.srow .l1 .px{color:var(--mute);font-size:13px;white-space:nowrap}
+.srow .l1 b{white-space:nowrap;min-width:64px;text-align:end}
+.srow .tag{background:var(--acc);color:#fff;border-radius:4px;padding:0 4px;font-size:11px;white-space:nowrap}
+.srow .l2{font-size:12px;color:var(--mute);margin-top:2px}
 .up{color:#E24B4A}.dn{color:#185FA5}
-.ft{font-size:12px}.ft td{padding:4px 5px;border-top:1px solid var(--line);text-align:end;white-space:nowrap}.ft td:first-child{text-align:start;position:sticky;left:0;background:var(--card)}
+#schB table.ft{table-layout:auto;width:max-content;min-width:100%;font-size:12px;margin:0}
+#schB .ft td{padding:4px 6px;border-top:1px solid var(--line);border-bottom:0;text-align:end;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
+#schB .ft td:first-child{text-align:start;position:sticky;left:0;background:var(--card);z-index:1}
+.ftw{overflow-x:auto;-webkit-overflow-scrolling:touch;border-bottom:1px solid var(--line)}
 .sres button{display:block;width:100%;text-align:start;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);padding:10px 2px;min-height:44px}
 .sres .it{display:flex;align-items:flex-start;gap:8px;border-bottom:1px solid var(--line);padding:8px 2px}
 .sres .it input{width:22px;height:22px;min-height:0;margin:2px 0 0;flex:none}
@@ -569,6 +576,8 @@ async function load(refresh) {
   try {
     data = await call('getData', ymd); render();
     if (/^#verify(-\d{8})?$/.test(location.hash) && !window.__verOpened) { window.__verOpened = 1; openVerify(); }
+    { const hs = location.hash.match(/^#sector(?:-(\d+))?$/); if (hs && !window.__secOpened) { window.__secOpened = 1; secOpen.clear(); if (hs[1]) secOpen.add(hs[1]); openSector(); } }
+    { const hk = location.hash.match(/^#stock-(\w{6})$/); if (hk && !window.__stkOpened) { window.__stkOpened = 1; openStock(hk[1], hk[1]); } }
     if (location.hash === '#dup' && !window.__dupOpened) { window.__dupOpened = 1; openDup(); } // 주소 끝에 #dup 을 붙이면 중복 확인 화면으로 바로 // 주소 끝에 #verify를 붙이면 검증 화면으로 바로
     const age = data.updated ? Date.now() - new Date(data.updated.replace(' ', 'T') + ':00+09:00').getTime() : Infinity;
     const stale = ymd === (info.today || localYmd()) && age > 15 * 60000 && !info.auto;
@@ -928,10 +937,10 @@ function drawFlow() {
   const d8 = d => d.slice(2, 4) + '/' + d.slice(4, 6) + '/' + d.slice(6, 8);
   $('flowBox').innerHTML = `<div class="kv" style="margin-top:10px"><b>투자자별 순매수</b> <span class="sub">백만원 · 최근 ${n}거래일${f.last && f.d[0] !== f.last ? ' · ' + d8(f.last) + '에는 거래 없음' : ''}</span>
     <select id="flowN" aria-label="기간" style="min-height:30px;font-size:13px">${[5, 20, 60].map(k => `<option value="${k}"${k === flowN ? ' selected' : ''}>${k}일</option>`).join('')}</select></div>
-    <div style="overflow-x:auto"><table class="st ft"><tr class="sub"><td>일자</td>${C.map(c => `<td>${esc(c)}</td>`).join('')}</tr>
+    <div class="ftw"><table class="ft"><tr class="sub"><td>일자</td>${C.map(c => `<td>${esc(c)}</td>`).join('')}</tr>
     <tr style="font-weight:700"><td>${n}일 누적</td>${sum.map(cell).join('')}</tr>
     ${f.v.slice(0, n).map((r, i) => `<tr><td>${d8(f.d[i])}</td>${C.map((_, k) => cell(r[k] || 0)).join('')}</tr>`).join('')}</table></div>
-    <div class="msg">자료: KRX 정보데이터시스템 투자자별 거래실적(그날 18시 30분 넘어서 채워져요). 연기금등은 HTS의 연기금과 국가를 합친 값이에요(KRX가 둘을 나누지 않아요). 내외국인은 국내에 사는 외국인이에요.</div>`;
+    <div class="msg">표를 옆으로 밀면 기관 세부가 나와요. 자료: KRX 정보데이터시스템 투자자별 거래실적(그날 18시 30분 넘어서 채워져요). 연기금등은 HTS의 연기금과 국가를 합친 값이에요(KRX가 둘을 나누지 않아요). 내외국인은 국내에 사는 외국인이에요.</div>`;
 }
 $('schB').addEventListener('change', ev => { if (ev.target.id === 'flowN') { flowN = +ev.target.value; drawFlow(); } });
 let sDesc = null;
@@ -1060,7 +1069,7 @@ function drawSector(j) {
   const today = new Set(((data && data.items) || []).map(i => i.code).filter(Boolean));
   const d8 = d => d.slice(2, 4) + '.' + d.slice(4, 6) + '.' + d.slice(6, 8);
   const pc = r => `<b class="${r > 0 ? 'up' : r < 0 ? 'dn' : ''}">${r > 0 ? '+' : ''}${(+r).toFixed(2)}%</b>`;
-  const eok = v => { const a = Math.abs(v) / 1e8; return (v < 0 ? '-' : v > 0 ? '+' : '') + (a >= 100 ? Math.round(a).toLocaleString('ko-KR') : a.toFixed(a >= 10 ? 0 : 1)) + '억'; };
+  const eok = v => { const a = Math.abs(v), sg = v < 0 ? '-' : v > 0 ? '+' : ''; if (a < 1e8) return sg + Math.round(a / 1e6).toLocaleString('ko-KR') + '백만'; const e = a / 1e8; return sg + (e >= 100 ? Math.round(e).toLocaleString('ko-KR') : e.toFixed(e >= 10 ? 0 : 1)) + '억'; };
   const net = s => { const x = q[s[0]]; return x && s[2] ? [x[0] * s[2], x[1] * s[2], (x[2] || 0) * s[2]] : null; };
   const G = (j.g || []).map(g => { let i = 0, f = 0, p = 0, n = 0; (g.s || []).forEach(s => { const v = net(s); if (v) { i += v[0]; f += v[1]; p += v[2]; n++; } }); return Object.assign({}, g, { qi: i, qf: f, qp: p, qn: n }); });
   if (secSort === 'q' && hasQ) G.sort((a, b) => (b.qi + b.qf) - (a.qi + a.qf)); else G.sort((a, b) => b.r - a.r);
@@ -1069,11 +1078,13 @@ function drawSector(j) {
     ${secDays.length > 1 ? `<select id="secD" aria-label="날짜">${secDays.slice().reverse().map(d => `<option value="${d}"${d === j.d ? ' selected' : ''}>${d8(d)}</option>`).join('')}</select>` : ''}
     <select id="secS" aria-label="정렬"><option value="r"${secSort === 'r' ? ' selected' : ''}>등락률 순</option>${hasQ ? `<option value="q"${secSort === 'q' ? ' selected' : ''}>외국인+기관 순매수 순</option>` : ''}</select></div>
     <div class="msg" style="margin:4px 0">업종을 누르면 그 업종 종목이 나와요. 종목 이름을 누르면 상세 일정이 열려요. ${hasQ ? '순매수는 그날 순매매 수량 × 현재가로 어림한 금액이에요.' : (j.fin ? '외국인·기관·개인 순매수는 받는 중이에요.' : '외국인·기관·개인 순매수는 장 마감 뒤(18시 넘어서) 채워져요.')} 자료: 네이버 증권.</div>`;
-  const row = s => { const v = net(s); return `<tr><td><button data-secsc="${esc(s[0])}" data-nm="${esc(s[1])}">${esc(s[1])}</button>${today.has(s[0]) ? ' <span style="background:var(--acc);color:#fff;border-radius:4px;padding:0 4px;font-size:11px">오늘 공시</span>' : ''}</td>
-    <td>${s[2] != null ? s[2].toLocaleString('ko-KR') : ''}</td><td>${pc(s[3])}</td><td>${s[4] != null ? eok(s[4] * 1e6).replace('+', '') : ''}</td>${hasQ ? `<td>${v ? `<span class="${v[0] > 0 ? 'up' : v[0] < 0 ? 'dn' : ''}">${eok(v[0])}</span>` : ''}</td><td>${v ? `<span class="${v[1] > 0 ? 'up' : v[1] < 0 ? 'dn' : ''}">${eok(v[1])}</span>` : ''}</td><td>${v ? `<span class="${v[2] > 0 ? 'up' : v[2] < 0 ? 'dn' : ''}">${eok(v[2])}</span>` : ''}</td>` : ''}</tr>`; };
+  // 휴대폰 폭에서 칸이 겹치지 않게 표 대신 두 줄: 윗줄 이름·현재가·등락률, 아랫줄 거래대금·외국인·기관·개인
+  const sg = (v, t) => `${t} <span class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${eok(v)}</span>`;
+  const row = s => { const v = net(s); return `<div class="srow"><div class="l1"><button data-secsc="${esc(s[0])}" data-nm="${esc(s[1])}">${esc(s[1])}</button>${today.has(s[0]) ? '<span class="tag">오늘 공시</span>' : ''}<span class="px">${s[2] != null ? s[2].toLocaleString('ko-KR') : ''}</span>${pc(s[3])}</div>
+    <div class="l2">${s[4] != null ? '거래대금 ' + eok(s[4] * 1e6).replace('+', '') : ''}${v ? ' · ' + sg(v[1], '외국인') + ' · ' + sg(v[0], '기관') + ' · ' + sg(v[2], '개인') : ''}</div></div>`; };
   const grp = g => `<div class="secg"><button data-secg="${esc(g.no)}" aria-expanded="${secOpen.has(g.no)}"><span class="nm">${esc(g.nm)}</span>${pc(g.r)}<span class="sub">▲${g.up} ▼${g.dn}</span></button>
-    ${g.qn ? `<div class="sub" style="margin:-6px 0 8px">외국인 <span class="${g.qf > 0 ? 'up' : 'dn'}">${eok(g.qf)}</span> · 기관 <span class="${g.qi > 0 ? 'up' : 'dn'}">${eok(g.qi)}</span> · 개인 <span class="${g.qp > 0 ? 'up' : 'dn'}">${eok(g.qp)}</span></div>` : ''}
-    ${secOpen.has(g.no) ? `<div style="overflow-x:auto"><table class="st"><tr class="sub"><td>종목</td><td>현재가</td><td>등락률</td><td>거래대금</td>${hasQ ? '<td>기관</td><td>외국인</td><td>개인</td>' : ''}</tr>${(g.s || []).map(row).join('')}</table></div>` : ''}</div>`;
+    ${g.qn ? `<div class="sub" style="margin:-6px 0 8px">${sg(g.qf, '외국인')} · ${sg(g.qi, '기관')} · ${sg(g.qp, '개인')}</div>` : ''}
+    ${secOpen.has(g.no) ? `<div class="slist">${(g.s || []).map(row).join('')}</div>` : ''}</div>`;
   $('schB').innerHTML = head + G.map(grp).join('');
   $('schB').dataset.sec = '1'; window.__secJ = j;
 }

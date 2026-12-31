@@ -1,2 +1,0 @@
-POST https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd bld=dbms/MDC/STAT/standard/MDCSTAT02401&locale=ko_KR&mktId=KSQ&invstTpCd=6000&strtDd=20261230&endDd=20261230&share=1&money=1 389260
-POST https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd bld=dbms/MDC/STAT/standard/MDCSTAT02401&locale=ko_KR&mktId=STK&invstTpCd=3100&strtDd=20261230&endDd=20261230&share=1&money=1 005930

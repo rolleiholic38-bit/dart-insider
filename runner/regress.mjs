@@ -453,5 +453,13 @@ if (process.argv[2] && existsSync(process.argv[2])) {
   const t = [{ bizdate: '20261230', foreignerPureBuyQuant: '-1,585,456', organPureBuyQuant: '-2,453,812', individualPureBuyQuant: '+3,921,003' }, { bizdate: '20261229', foreignerPureBuyQuant: '-2,039,941', organPureBuyQuant: '+141,619', individualPureBuyQuant: '+2,022,634' }];
   ok('수급: 그날 [기관, 외국인, 개인] 순매수 수량', JSON.stringify(S.parseTrend(t, '20261230')) === '[-2453812,-1585456,3921003]' && JSON.stringify(S.parseTrend(t, '20261229')) === '[141619,-2039941,2022634]' && S.parseTrend(t, '20261231') === null);
 }
+{ // 수급: KRX 투자자별 순매수(전 종목) 줄을 백만원 단위 칸에 더하기, 외국인+기타외국인은 한 칸
+  const F = await import('./flow.mjs');
+  const acc = {};
+  F.addRows(acc, [{ ISU_SRT_CD: '005930', NETBID_TRDVAL: '-160,757,874,500' }], 6);
+  F.addRows(acc, [{ ISU_SRT_CD: '005930', NETBID_TRDVAL: '1,000,000' }, { ISU_SRT_CD: '389260', NETBID_TRDVAL: '-43,000,000' }], 1);
+  F.addRows(acc, [{ ISU_SRT_CD: '005930', NETBID_TRDVAL: '2,500,000' }], 1);
+  ok('수급: 사모 -160,758백만, 외국인 두 줄 합 3.5백만', Math.round(acc['005930'][6]) === -160758 && acc['005930'][1] === 3.5 && acc['389260'][1] === -43 && F.COLS[6] === '사모', acc);
+}
 console.log(`회귀 테스트 ${pass}개 통과, ${fail}개 실패`);
 if (fail) process.exit(1);

@@ -8,6 +8,7 @@ import * as G from './shim.mjs';
 import { searchStep, exportSearch } from './search.mjs';
 import { breadthStep, exportBreadth } from './breadth.mjs';
 import { sectorStep, supplyStep, exportSector } from './sector.mjs';
+import { flowStep, exportFlow } from './flow.mjs';
 import { autoLines } from './bizauto.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -185,6 +186,7 @@ export function exportSite(ctx) {
     console.log('[사업의 내용] 자동 발췌', na, '종목');
   } catch (e) { console.log('[사업의 내용] 자동 발췌 오류', e.message); }
   try { mkdirSync(path.join(SITE, 'data/macro'), { recursive: true }); writeFileSync(path.join(SITE, 'data/macro/photo.json'), readFileSync(path.join(ROOT, 'app', 'macro_photo.json'))); } catch (e) {}
+  try { console.log('수급 파일', exportFlow(SITE)); } catch (e) { console.log('수급 내보내기 오류', e.message); }
   try { console.log('섹터 날짜', exportSector(SITE)); } catch (e) { console.log('섹터 내보내기 오류', e.message); }
   try { console.log('거시지표 날짜', exportBreadth(SITE)); } catch (e) { console.log('거시지표 내보내기 오류', e.message); }
   try { console.log('종목검색 파일', exportSearch(SITE)); } catch (e) { console.log('종목검색 내보내기 오류', e.message); }
@@ -277,6 +279,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       await sectorStep(Math.min(Date.now() + 3 * 60000, T0 + (JOB_MIN - 14) * 60000));
       await supplyStep(Math.min(Date.now() + Number(process.env.SUPPLY_MIN || 5) * 60000, T0 + (JOB_MIN - 13) * 60000));
     } catch (e) { console.log('[섹터] 오류', e.message); }
+    // 종목별 투자자 수급(기관 세부까지): KRX 정보데이터시스템
+    try { await flowStep(Math.min(Date.now() + Number(process.env.FLOW_MIN || 4) * 60000, T0 + (JOB_MIN - 12) * 60000)); } catch (e) { console.log('[수급] 오류', e.message); }
     // 거시지표(12MF EPS 상향 종목 비율): 네이버 기업분석 컨센서스, OpenDART는 쓰지 않음
     try {
       const meta = JSON.parse(readFileSync(path.join(G.STORE, 'search', 'meta.json'), 'utf8'));

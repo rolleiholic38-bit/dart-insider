@@ -39,6 +39,7 @@ header .dw span{position:absolute;left:10px;top:50%;transform:translateY(-50%);p
 .secg .st td:first-child{text-align:start;white-space:normal}
 .secg .st button{border:0;background:transparent;color:var(--ink);padding:0;min-height:0;text-align:start;font:inherit;text-decoration:underline}
 .up{color:#E24B4A}.dn{color:#185FA5}
+.ft{font-size:12px}.ft td{padding:4px 5px;border-top:1px solid var(--line);text-align:end;white-space:nowrap}.ft td:first-child{text-align:start;position:sticky;left:0;background:var(--card)}
 .sres button{display:block;width:100%;text-align:start;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);padding:10px 2px;min-height:44px}
 .sres .it{display:flex;align-items:flex-start;gap:8px;border-bottom:1px solid var(--line);padding:8px 2px}
 .sres .it input{width:22px;height:22px;min-height:0;margin:2px 0 0;flex:none}
@@ -905,10 +906,34 @@ async function openStock(sc, nm, pre) {
     <div class="leg"><span><i style="background:var(--acc)"></i>매수</span><span><i style="background:#2f6fde"></i>매도</span><span><i style="background:var(--gift)"></i>증여</span><span><i style="background:var(--tr)"></i>자사주 취득·신탁</span><span><i style="background:var(--loan);border-radius:50%"></i>차입매수</span><span>* 공시일 종가로 추정</span></div>
     <div class="pxw"><div class="pxh"><span>3년 주가(종가)와 월별 내부자 거래 금액</span><span id="pxlast"></span></div><svg id="pxsvg" role="img" aria-label="3년 주가 그래프와 월별 매수·매도·증여 막대"></svg></div>
     ${s.prices && s.prices.length > 1 ? '' : '<div class="msg">주가를 아직 받지 못해 막대만 보여요.</div>'}
+    <div id="flowBox"></div>
     ${s.events.length ? `<table><thead><tr><th>날짜</th><th>누가</th><th>내용</th><th style="text-align:end">금액</th></tr></thead><tbody>${rows}</tbody></table>` : `<div class="msg">${s.ready ? '최근 3년 동안 내부자 매수·매도·증여 기록이 없어요.' : ''}</div>`}
     <div class="msg">여러 공시에 같은 거래가 나오면 한 번만 넣었어요. 날짜를 누르면 원문이 열려요.${s.at ? ' · ' + esc(s.at) + ' 기준' : ''}</div>`;
   drawPx(s);
+  loadFlow(sc, tok);
 }
+/* 투자자별 순매수(백만원, KRX): HTS '종목별투자자'처럼 일자별로 개인·외국인·기관계와 기관 세부 */
+let flowN = 20;
+async function loadFlow(sc, tok) {
+  const f = await getJson('data/flow/' + sc + '.json');
+  if (tok !== dlgTok || !$('flowBox')) return;
+  if (!f || !f.d || !f.d.length) { $('flowBox').innerHTML = '<div class="msg">투자자별 수급은 아직 받는 중이에요.</div>'; return; }
+  $('flowBox').dataset.sc = sc; window.__flow = f; drawFlow();
+}
+function drawFlow() {
+  const f = window.__flow; if (!f || !$('flowBox')) return;
+  const n = Math.min(flowN, f.d.length), C = f.c;
+  const cell = v => `<td class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v ? (v > 0 ? '+' : '') + v.toLocaleString('ko-KR') : ''}</td>`;
+  const sum = C.map((_, k) => f.v.slice(0, n).reduce((a, r) => a + (r[k] || 0), 0));
+  const d8 = d => d.slice(2, 4) + '/' + d.slice(4, 6) + '/' + d.slice(6, 8);
+  $('flowBox').innerHTML = `<div class="kv" style="margin-top:10px"><b>투자자별 순매수</b> <span class="sub">백만원 · 최근 ${n}거래일${f.last && f.d[0] !== f.last ? ' · ' + d8(f.last) + '에는 거래 없음' : ''}</span>
+    <select id="flowN" aria-label="기간" style="min-height:30px;font-size:13px">${[5, 20, 60].map(k => `<option value="${k}"${k === flowN ? ' selected' : ''}>${k}일</option>`).join('')}</select></div>
+    <div style="overflow-x:auto"><table class="st ft"><tr class="sub"><td>일자</td>${C.map(c => `<td>${esc(c)}</td>`).join('')}</tr>
+    <tr style="font-weight:700"><td>${n}일 누적</td>${sum.map(cell).join('')}</tr>
+    ${f.v.slice(0, n).map((r, i) => `<tr><td>${d8(f.d[i])}</td>${C.map((_, k) => cell(r[k] || 0)).join('')}</tr>`).join('')}</table></div>
+    <div class="msg">자료: KRX 정보데이터시스템 투자자별 거래실적(그날 18시 30분 넘어서 채워져요). 외국인은 기타외국인을 더한 값, 연기금등은 국가·지자체를 포함해요.</div>`;
+}
+$('schB').addEventListener('change', ev => { if (ev.target.id === 'flowN') { flowN = +ev.target.value; drawFlow(); } });
 let sDesc = null;
 const reEsc = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 let sSort = 'name';

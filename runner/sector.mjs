@@ -34,11 +34,11 @@ export function parseGroups(j) {
   return ((j && j.groups) || []).map(g => ({ no: String(g.no), nm: String(g.name || ''), r: n0(g.changeRate) || 0, n: g.totalCount || 0, up: g.riseCount || 0, fl: g.steadyCount || 0, dn: g.fallCount || 0 }));
 }
 
-// 종목 줄: [코드, 이름, 현재가, 등락률, 거래대금(백만원)]
+// 종목 줄: [코드, 이름, 현재가, 등락률, 거래대금(백만원), 시가총액(억원)]
 export function parseDetail(j) {
   return ((j && j.stocks) || []).filter(s => s.itemCode).map(s => {
     let r = n0(s.fluctuationsRatio) || 0; if (down(s) && r > 0) r = -r;
-    return [String(s.itemCode), String(s.stockName || ''), n0(s.closePrice), r, n0(s.accumulatedTradingValue)];
+    return [String(s.itemCode), String(s.stockName || ''), n0(s.closePrice), r, n0(s.accumulatedTradingValue), n0(s.marketValue)];
   });
 }
 const tradedOn = j => { const s = ((j && j.stocks) || []).map(x => String(x.localTradedAt || '').slice(0, 10).replace(/-/g, '')).filter(x => /^\d{8}$/.test(x)).sort(); return s[s.length - 1] || null; };
@@ -66,7 +66,7 @@ export async function sectorStep(deadline) {
   const prev = rj(path.join(DIR, td + '.json'), null);
   // 장 마감 뒤 정리된 값을 이미 받았으면, 다음 거래일 장이 열릴 때까지 다시 받지 않음
   const open = dow <= 5 && td === kst[0] && hm >= 850 && hm <= 1600;
-  if (prev && prev.fin && !open) { log(td, '마감 값 있음'); return; }
+  if (prev && prev.fin && prev.ver === 2 && !open) { log(td, '마감 값 있음'); return; }
   let i = 0, miss = 0;
   const work = async () => {
     while (i < groups.length && Date.now() < deadline) {
@@ -82,7 +82,7 @@ export async function sectorStep(deadline) {
   };
   await Promise.all(Array.from({ length: 6 }, work));
   const fin = td !== kst[0] || hm > 1600 || dow > 5;
-  const out = { d: td, at: kst[0] + kst[1], fin, g: groups.sort((a, b) => b.r - a.r), q: (prev && prev.q) || {} };
+  const out = { d: td, ver: 2, at: kst[0] + kst[1], fin, g: groups.sort((a, b) => b.r - a.r), q: (prev && prev.q) || {} };
   writeFileSync(path.join(DIR, td + '.json'), JSON.stringify(out));
   log(td, `업종 ${groups.length}개, 종목 ${groups.reduce((a, x) => a + (x.s || []).length, 0)}개, 못 읽은 업종 ${miss}`, fin ? '마감' : '장중',
     '상위', groups.slice(0, 3).map(x => `${x.nm} ${x.r}%`).join(', '));
@@ -112,10 +112,55 @@ export async function supplyStep(deadline) {
   log(j.d, `수급 새로 ${got}종목, 그날 줄 없음 ${none}, 남은 것 ${Math.max(0, todo.length - i)}, 모두 ${Object.keys(j.q).length}종목`);
 }
 
+// 기간 등락(5·20·60거래일): KRX '전종목 등락률'(MDCSTAT01602)을 시장마다 한 번씩. 기간의 첫날·끝날은 수급 자료의 거래일로 정해요.
+export const PERIODS = [5, 20, 60];
+const KRX = 'https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd';
+const KH = { 'User-Agent': UA['User-Agent'], Referer: 'https://data.krx.co.kr/contents/MDC/MDI/mdiLoader/index.cmd?menuId=MDC0201020101', 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' };
+async function krx(body) {
+  for (let i = 0; i < 3; i++) {
+    try { const r = await fetch(KRX, { method: 'POST', headers: KH, body: new URLSearchParams(body).toString(), signal: AbortSignal.timeout(20000) }); if (r.ok) return JSON.parse(await r.text()); } catch (e) {}
+    await new Promise(res => setTimeout(res, 800 * (i + 1)));
+  }
+  return null;
+}
+// KRX 줄 → { 코드: [기간 등락률, 기간 거래대금(백만원)] }
+export function parseFluc(rows, acc = {}) {
+  (rows || []).forEach(x => {
+    const c = String(x.ISU_SRT_CD || ''); if (!/^\w{6}$/.test(c)) return;
+    const r = Number(String(x.FLUC_RT == null ? '' : x.FLUC_RT).replace(/,/g, '')), v = Number(String(x.ACC_TRDVAL || '0').replace(/,/g, ''));
+    if (!isFinite(r)) return; acc[c] = [Math.round(r * 100) / 100, Math.round(v / 1e6)];
+  });
+  return acc;
+}
+export async function periodStep(deadline) {
+  const FD = path.join(G.STORE, 'flow'); if (!existsSync(FD)) return;
+  const days = readdirSync(FD).filter(f => /^\d{8}\.json$/.test(f)).sort().reverse().filter(f => { const j = rj(path.join(FD, f), {}); return !j.h && j.v; }).map(f => f.slice(0, 8));
+  if (!days.length) return;
+  const f = path.join(DIR, 'period.json'), P = rj(f, { e: '', p: {} });
+  if (P.e !== days[0]) { P.e = days[0]; P.p = {}; }
+  for (const n of PERIODS) {
+    if (P.p[n] || days.length < n || Date.now() > deadline) continue;
+    const acc = {}; let ok = true;
+    for (const mkt of ['STK', 'KSQ']) {
+      const j = await krx({ bld: 'dbms/MDC/STAT/standard/MDCSTAT01602', locale: 'ko_KR', mktId: mkt, strtDd: days[n - 1], endDd: days[0], adjStkPrc_check: 'Y', adjStkPrc: '2', share: '1', money: '1' });
+      if (!j || !Array.isArray(j.output) || !j.output.length) { ok = false; break; }
+      parseFluc(j.output, acc);
+    }
+    if (!ok) { log('기간 등락', n, '받기 실패, 다음에 다시'); continue; }
+    // 기간 순매수(백만원): 수급 자료 n거래일 합 [기관계, 외국인, 개인]
+    const q = {};
+    days.slice(0, n).forEach(d => { const j = rj(path.join(FD, d + '.json'), {}); Object.entries(j.v || {}).forEach(([c, v]) => { const a = q[c] || (q[c] = [0, 0, 0]); a[0] += v[2] || 0; a[1] += v[1] || 0; a[2] += v[0] || 0; }); });
+    P.p[n] = { s: days[n - 1], e: days[0], r: acc, q };
+    log('기간 등락', `${n}거래일 ${days[n - 1]}~${days[0]} ${Object.keys(acc).length}종목`);
+  }
+  writeFileSync(f, JSON.stringify(P));
+}
+
 export function exportSector(site) {
   if (!existsSync(DIR)) return [];
   const ds = readdirSync(DIR).filter(f => /^\d{8}\.json$/.test(f)).sort().slice(-30);
   const o = path.join(site, 'data/sector'); mkdirSync(o, { recursive: true });
+  if (existsSync(path.join(DIR, 'period.json'))) copyFileSync(path.join(DIR, 'period.json'), path.join(o, 'period.json'));
   ds.forEach(f => copyFileSync(path.join(DIR, f), path.join(o, f)));
   const list = ds.map(f => f.slice(0, 8));
   writeFileSync(path.join(o, 'index.json'), JSON.stringify(list));

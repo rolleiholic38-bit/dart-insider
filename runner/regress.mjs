@@ -447,9 +447,11 @@ if (process.argv[2] && existsSync(process.argv[2])) {
   const S = await import('./sector.mjs');
   const g = S.parseGroups({ groups: [{ no: 285, name: '방송과엔터테인먼트', totalCount: 59, changeRate: '6.08', riseCount: 38, fallCount: 10, steadyCount: 11 }, { no: 261, name: '은행', totalCount: 10, changeRate: '-1.05', riseCount: 2, fallCount: 8, steadyCount: 0 }] });
   ok('섹터: 업종 목록과 등락률', g.length === 2 && g[0].no === '285' && g[0].r === 6.08 && g[0].up === 38 && g[1].r === -1.05 && g[1].dn === 8, g);
-  const d = S.parseDetail({ stocks: [{ itemCode: '024850', stockName: 'HLB이노베이션', closePrice: '18,010', fluctuationsRatio: '11.31', compareToPreviousPrice: { code: '2' }, accumulatedTradingValue: '4,431' },
-    { itemCode: '005930', stockName: '삼성전자', closePrice: '176,500', fluctuationsRatio: '2.54', compareToPreviousPrice: { code: '5' }, accumulatedTradingValue: '1,936,000' }] });
-  ok('섹터: 업종 안 종목 [코드, 이름, 현재가, 등락률, 거래대금], 하락은 음수', JSON.stringify(d) === JSON.stringify([['024850', 'HLB이노베이션', 18010, 11.31, 4431], ['005930', '삼성전자', 176500, -2.54, 1936000]]), d);
+  const d = S.parseDetail({ stocks: [{ itemCode: '024850', stockName: 'HLB이노베이션', closePrice: '18,010', fluctuationsRatio: '11.31', compareToPreviousPrice: { code: '2' }, accumulatedTradingValue: '4,431', marketValue: '6,240' },
+    { itemCode: '005930', stockName: '삼성전자', closePrice: '176,500', fluctuationsRatio: '2.54', compareToPreviousPrice: { code: '5' }, accumulatedTradingValue: '1,936,000', marketValue: '10,318,682' }] });
+  ok('섹터: 업종 안 종목 [코드, 이름, 현재가, 등락률, 거래대금, 시가총액], 하락은 음수', JSON.stringify(d) === JSON.stringify([['024850', 'HLB이노베이션', 18010, 11.31, 4431, 6240], ['005930', '삼성전자', 176500, -2.54, 1936000, 10318682]]), d);
+  const fl = S.parseFluc([{ ISU_SRT_CD: '005930', FLUC_RT: '-4.21', ACC_TRDVAL: '12,345,678,901' }, { ISU_SRT_CD: '389260', FLUC_RT: '12.5', ACC_TRDVAL: '1,000,000' }]);
+  ok('섹터: KRX 기간 등락률·기간 거래대금(백만원)', JSON.stringify(fl) === JSON.stringify({ '005930': [-4.21, 12346], '389260': [12.5, 1] }), fl);
   const t = [{ bizdate: '20261230', foreignerPureBuyQuant: '-1,585,456', organPureBuyQuant: '-2,453,812', individualPureBuyQuant: '+3,921,003' }, { bizdate: '20261229', foreignerPureBuyQuant: '-2,039,941', organPureBuyQuant: '+141,619', individualPureBuyQuant: '+2,022,634' }];
   ok('수급: 그날 [기관, 외국인, 개인] 순매수 수량', JSON.stringify(S.parseTrend(t, '20261230')) === '[-2453812,-1585456,3921003]' && JSON.stringify(S.parseTrend(t, '20261229')) === '[141619,-2039941,2022634]' && S.parseTrend(t, '20261231') === null);
 }

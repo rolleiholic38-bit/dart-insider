@@ -1,5 +1,2 @@
-POST https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd bld=dbms/MDC/STAT/standard/MDCSTAT02302&locale=ko_KR&inqTpCd=2&trdVolVal=2&askBid=3&isuCd=KR7005930003&strtDd=20261222&endDd=20261230&detailView=1&money=3
-POST https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd bld=dbms/MDC/STAT/standard/MDCSTAT02301&locale=ko_KR&inqTpCd=1&trdVolVal=2&askBid=3&isuCd=KR7005930003&strtDd=20261230&endDd=20261230&detailView=1
-https://stock.naver.com/domestic/stock/005930/investmentinfo 금융투자 연기금 투신 /api/
-https://m.stock.naver.com/api/stock/005930/trend/detail?pageSize=2
-https://m.stock.naver.com/api/stock/005930/investor?pageSize=2
+POST https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd bld=dbms/MDC/STAT/standard/MDCSTAT02401&locale=ko_KR&mktId=KSQ&invstTpCd=6000&strtDd=20261230&endDd=20261230&share=1&money=1 389260
+POST https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd bld=dbms/MDC/STAT/standard/MDCSTAT02401&locale=ko_KR&mktId=STK&invstTpCd=3100&strtDd=20261230&endDd=20261230&share=1&money=1 005930

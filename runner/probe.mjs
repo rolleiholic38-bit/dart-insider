@@ -15,7 +15,7 @@ async function probe() {
       const t = await r.text();
       console.log('[probe]', r.status, t.length, url, '→', r.url);
       const txt = t.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-      console.log('[probe text]', txt.slice(0, 1200));
+      console.log('[probe text]', txt.slice(0, 1200)); try { const jj = JSON.parse(t); if (jj.output) console.log('[probe rows]', jj.output.length, JSON.stringify(Object.keys(jj.output[0] || {}))); } catch (e) {}
       const urls = [...new Set([...t.matchAll(/["'(]((?:https?:)?\/?[\w./-]*(?:\.json|\.aspx|\.asp|ajax|api)[\w./?=&%-]*)/gi)].map(m => m[1]))].slice(0, 60);
       console.log('[probe urls]', urls.join(' '));
       for (const k of keys) { let i = -1, n = 0; while ((i = t.indexOf(k, i + 1)) >= 0 && n++ < 4) console.log('[probe key]', k, JSON.stringify(t.slice(Math.max(0, i - 300), i + 500))); }

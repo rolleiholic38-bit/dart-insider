@@ -578,7 +578,7 @@ async function load(refresh) {
   try {
     data = await call('getData', ymd); render();
     if (/^#verify(-\d{8})?$/.test(location.hash) && !window.__verOpened) { window.__verOpened = 1; openVerify(); }
-    { const hs = location.hash.match(/^#sector(?:-(\d+))?(?:-p(\d+))?$/); if (hs && !window.__secOpened) { window.__secOpened = 1; secOpen.clear(); if (hs[1]) secOpen.add(hs[1]); if (hs[2]) secPer = +hs[2]; openSector(); } }
+    { const hs = location.hash.match(/^#sector(?:-(\d+))?(?:-p(\d+))?(-f)?$/); if (hs && !window.__secOpened) { window.__secOpened = 1; secOpen.clear(); if (hs[1]) secOpen.add(hs[1]); if (hs[2]) secPer = +hs[2]; if (hs[3]) secSort = 'f'; openSector(); } }
     { const hk = location.hash.match(/^#stock-(\w{6})$/); if (hk && !window.__stkOpened) { window.__stkOpened = 1; openStock(hk[1], hk[1]); } }
     if (location.hash === '#dup' && !window.__dupOpened) { window.__dupOpened = 1; openDup(); } // 주소 끝에 #dup 을 붙이면 중복 확인 화면으로 바로 // 주소 끝에 #verify를 붙이면 검증 화면으로 바로
     const age = data.updated ? Date.now() - new Date(data.updated.replace(' ', 'T') + ':00+09:00').getTime() : Infinity;
@@ -1078,7 +1078,7 @@ function secRows(j) {
       if (!per) { const x = (j.q || {})[s[0]]; return { c: s[0], nm: s[1], px: s[2], r: s[3], val: s[4] != null ? s[4] * 1e6 : null, mv: s[5] || 0, q: x && s[2] ? [x[0] * s[2], x[1] * s[2], (x[2] || 0) * s[2]] : null }; }
       const r = per.r[s[0]], x = per.q[s[0]];
       return r ? { c: s[0], nm: s[1], px: s[2], r: r[0], val: r[1] * 1e6, mv: s[5] || 0, q: x ? x.map(v => v * 1e6) : null } : null;
-    }).filter(Boolean).sort((a, b) => b.r - a.r);
+    }).filter(Boolean).sort((a, b) => secSort === 'f' ? a.r - b.r : b.r - a.r);
     let i = 0, f = 0, p = 0, n = 0; S.forEach(x => { if (x.q) { i += x.q[0]; f += x.q[1]; p += x.q[2]; n++; } });
     // 기간 업종 등락률: 지금 업종에 든 종목의 시가총액 가중 평균(시가총액을 모르면 같은 비중)
     let r = g.r;
@@ -1094,7 +1094,7 @@ function drawSector(j) {
   const d8 = d => d.slice(2, 4) + '.' + d.slice(4, 6) + '.' + d.slice(6, 8);
   const pc = r => `<b class="${r > 0 ? 'up' : r < 0 ? 'dn' : ''}">${r > 0 ? '+' : ''}${(+r).toFixed(2)}%</b>`;
   const eok = v => { const a = Math.abs(v), sg = v < 0 ? '-' : v > 0 ? '+' : ''; if (a < 1e8) return sg + Math.round(a / 1e6).toLocaleString('ko-KR') + '백만'; const e = a / 1e8; return sg + (e >= 100 ? Math.round(e).toLocaleString('ko-KR') : e.toFixed(e >= 10 ? 0 : 1)) + '억'; };
-  if (secSort === 'q' && hasQ) G.sort((a, b) => (b.qi + b.qf) - (a.qi + a.qf)); else G.sort((a, b) => b.r - a.r);
+  if (secSort === 'q' && hasQ) G.sort((a, b) => (b.qi + b.qf) - (a.qi + a.qf)); else if (secSort === 'f') G.sort((a, b) => a.r - b.r); else G.sort((a, b) => b.r - a.r);
   const at = j.at ? j.at.slice(9, 11) + ':' + j.at.slice(11, 13) : '';
   const avail = ['d'].concat(Object.keys((secP && secP.p) || {}).map(Number).sort((a, b) => a - b));
   const when = per ? `${d8(per.s)}~${d8(per.e)} (${secPer}거래일)` : `${d8(j.d)} ${j.fin ? '마감' : `장중 (${at} 기준)`}`;
@@ -1102,7 +1102,7 @@ function drawSector(j) {
     <div class="kv" style="display:flex;gap:6px;flex-wrap:wrap">
     <select id="secP" aria-label="기간">${avail.map(k => `<option value="${k}"${String(k) === String(secPer) ? ' selected' : ''}>${k === 'd' ? '당일' : k + '일'}</option>`).join('')}</select>
     ${secPer === 'd' && secDays.length > 1 ? `<select id="secD" aria-label="날짜">${secDays.slice().reverse().map(d => `<option value="${d}"${d === j.d ? ' selected' : ''}>${d8(d)}</option>`).join('')}</select>` : ''}
-    <select id="secS" aria-label="정렬"><option value="r"${secSort === 'r' ? ' selected' : ''}>등락률 순</option>${hasQ ? `<option value="q"${secSort === 'q' ? ' selected' : ''}>외국인+기관 순매수 순</option>` : ''}</select></div>
+    <select id="secS" aria-label="정렬"><option value="r"${secSort === 'r' ? ' selected' : ''}>상승률 순</option><option value="f"${secSort === 'f' ? ' selected' : ''}>하락률 순</option>${hasQ ? `<option value="q"${secSort === 'q' ? ' selected' : ''}>외국인+기관 순매수 순</option>` : ''}</select></div>
     <div class="msg" style="margin:4px 0">업종을 누르면 그 업종 종목이 나와요. 종목 이름을 누르면 상세 일정이 열려요. ${per ? '기간 등락률은 KRX 수정주가 기준이고, 업종 등락률은 지금 업종 종목을 시가총액으로 가중 평균한 값이에요. 순매수와 거래대금은 기간 합계예요(KRX).' : (hasQ ? '순매수는 그날 순매매 수량 × 현재가로 어림한 금액이에요. 자료: 네이버 증권.' : (j.fin ? '외국인·기관·개인 순매수는 받는 중이에요.' : '외국인·기관·개인 순매수는 장 마감 뒤(18시 넘어서) 채워져요.'))}${avail.length < 4 ? ' 기간은 수급 자료가 쌓이는 대로 5일, 20일, 60일이 생겨요.' : ''}</div>`;
   // 휴대폰 폭에서 칸이 겹치지 않게 표 대신 두 줄: 윗줄 이름·현재가·등락률, 아랫줄 거래대금·외국인·기관·개인
   const sg = (v, t) => `<span class="nw">${t} <span class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${eok(v)}</span></span>`;

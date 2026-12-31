@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-31 v71';
+var APP_VERSION = '12-31 v72';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -416,9 +416,10 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
     (m.cap && d.scale && d.scale.total ? Math.round(m.cap / d.scale.total) : null);
   var pAt = priceFn_(pxs, price, x.stock_code); // 단가 없는 거래는 공시일 종가로 추정(우선주는 그 우선주 종가)
   // 같은 날 같은 회사의 다른 공시(대량보유·최대주주변동)에 더 자세한 주식 종류가 적혀 있으면 그것으로 우선주를 고릅니다(아모레퍼시픽홀딩스: 소유보고 "우선주", 대량보유 "전환될주식")
-  var bestK = {};
-  (targets || []).filter(function (t) { return t.corp_code === cc; }).forEach(function (t) { var dd = docs.get('d:' + t.rcept_no); ((dd && dd.l) || []).forEach(function (l) { var kk = (l.d || '') + '|' + Math.abs(l.q || 0); if (prefSpec_(l.k) > prefSpec_(bestK[kk])) bestK[kk] = l.k; }); });
-  pAt.best = function (d, q) { return bestK[String(d || '') + '|' + q] || null; };
+  var bestK = {}, bestD = {};
+  (targets || []).filter(function (t) { return t.corp_code === cc; }).forEach(function (t) { var dd = docs.get('d:' + t.rcept_no); ((dd && dd.l) || []).forEach(function (l) { var kk = (l.d || '') + '|' + Math.abs(l.q || 0); if (prefSpec_(l.k) > prefSpec_(bestK[kk])) bestK[kk] = l.k; if (prefSpec_(l.k) > prefSpec_(bestD[l.d || ''])) bestD[l.d || ''] = l.k; }); });
+  // 수량이 같은 줄이 없으면(최대주주변동의 합계 줄 136.9만주 등) 같은 날 가장 자세한 우선주 종류로
+  pAt.best = function (d, q) { return bestK[String(d || '') + '|' + q] || bestD[String(d || '')] || null; };
   var pDay = pAt(ymd);
 
   // 이 공시의 금액

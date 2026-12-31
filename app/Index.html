@@ -1036,18 +1036,19 @@ function drawSector(j) {
   const d8 = d => d.slice(2, 4) + '.' + d.slice(4, 6) + '.' + d.slice(6, 8);
   const pc = r => `<b class="${r > 0 ? 'up' : r < 0 ? 'dn' : ''}">${r > 0 ? '+' : ''}${(+r).toFixed(2)}%</b>`;
   const eok = v => { const a = Math.abs(v) / 1e8; return (v < 0 ? '-' : v > 0 ? '+' : '') + (a >= 100 ? Math.round(a).toLocaleString('ko-KR') : a.toFixed(a >= 10 ? 0 : 1)) + '억'; };
-  const net = s => { const x = q[s[0]]; return x && s[2] ? [x[0] * s[2], x[1] * s[2]] : null; };
-  const G = (j.g || []).map(g => { let i = 0, f = 0, n = 0; (g.s || []).forEach(s => { const v = net(s); if (v) { i += v[0]; f += v[1]; n++; } }); return Object.assign({}, g, { qi: i, qf: f, qn: n }); });
+  const net = s => { const x = q[s[0]]; return x && s[2] ? [x[0] * s[2], x[1] * s[2], (x[2] || 0) * s[2]] : null; };
+  const G = (j.g || []).map(g => { let i = 0, f = 0, p = 0, n = 0; (g.s || []).forEach(s => { const v = net(s); if (v) { i += v[0]; f += v[1]; p += v[2]; n++; } }); return Object.assign({}, g, { qi: i, qf: f, qp: p, qn: n }); });
   if (secSort === 'q' && hasQ) G.sort((a, b) => (b.qi + b.qf) - (a.qi + a.qf)); else G.sort((a, b) => b.r - a.r);
   const at = j.at ? j.at.slice(9, 11) + ':' + j.at.slice(11, 13) : '';
   const head = `<div class="kv">${d8(j.d)} ${j.fin ? '마감' : `장중 (${at} 기준)`} · 업종 ${G.length}개
     ${secDays.length > 1 ? `<select id="secD" aria-label="날짜">${secDays.slice().reverse().map(d => `<option value="${d}"${d === j.d ? ' selected' : ''}>${d8(d)}</option>`).join('')}</select>` : ''}
-    <select id="secS" aria-label="정렬"><option value="r"${secSort === 'r' ? ' selected' : ''}>등락률 순</option>${hasQ ? `<option value="q"${secSort === 'q' ? ' selected' : ''}>기관+외국인 순매수 순</option>` : ''}</select></div>
-    <div class="msg" style="margin:4px 0">업종을 누르면 그 업종 종목이 나와요. 종목 이름을 누르면 상세 일정이 열려요. ${hasQ ? '순매수는 그날 순매매 수량 × 현재가로 어림한 금액이에요.' : (j.fin ? '기관·외국인 순매수는 받는 중이에요.' : '기관·외국인 순매수는 장 마감 뒤에 채워져요.')} 자료: 네이버 금융 업종 시세.</div>`;
+    <select id="secS" aria-label="정렬"><option value="r"${secSort === 'r' ? ' selected' : ''}>등락률 순</option>${hasQ ? `<option value="q"${secSort === 'q' ? ' selected' : ''}>외국인+기관 순매수 순</option>` : ''}</select></div>
+    <div class="msg" style="margin:4px 0">업종을 누르면 그 업종 종목이 나와요. 종목 이름을 누르면 상세 일정이 열려요. ${hasQ ? '순매수는 그날 순매매 수량 × 현재가로 어림한 금액이에요.' : (j.fin ? '외국인·기관·개인 순매수는 받는 중이에요.' : '외국인·기관·개인 순매수는 장 마감 뒤(18시 넘어서) 채워져요.')} 자료: 네이버 증권.</div>`;
   const row = s => { const v = net(s); return `<tr><td><button data-secsc="${esc(s[0])}" data-nm="${esc(s[1])}">${esc(s[1])}</button>${today.has(s[0]) ? ' <span style="background:var(--acc);color:#fff;border-radius:4px;padding:0 4px;font-size:11px">오늘 공시</span>' : ''}</td>
-    <td>${s[2] != null ? s[2].toLocaleString('ko-KR') : ''}</td><td>${pc(s[3])}</td><td>${s[4] != null ? eok(s[4] * 1e6).replace('+', '') : ''}</td>${hasQ ? `<td>${v ? `<span class="${v[0] > 0 ? 'up' : v[0] < 0 ? 'dn' : ''}">${eok(v[0])}</span>` : ''}</td><td>${v ? `<span class="${v[1] > 0 ? 'up' : v[1] < 0 ? 'dn' : ''}">${eok(v[1])}</span>` : ''}</td>` : ''}</tr>`; };
-  const grp = g => `<div class="secg"><button data-secg="${esc(g.no)}" aria-expanded="${secOpen.has(g.no)}"><span class="nm">${esc(g.nm)}</span>${pc(g.r)}<span class="sub">▲${g.up} ▼${g.dn}${g.qn ? ` · 기관 ${eok(g.qi)} · 외국인 ${eok(g.qf)}` : ''}</span></button>
-    ${secOpen.has(g.no) ? `<table class="st"><tr class="sub"><td>종목</td><td>현재가</td><td>등락률</td><td>거래대금</td>${hasQ ? '<td>기관</td><td>외국인</td>' : ''}</tr>${(g.s || []).map(row).join('')}</table>` : ''}</div>`;
+    <td>${s[2] != null ? s[2].toLocaleString('ko-KR') : ''}</td><td>${pc(s[3])}</td><td>${s[4] != null ? eok(s[4] * 1e6).replace('+', '') : ''}</td>${hasQ ? `<td>${v ? `<span class="${v[0] > 0 ? 'up' : v[0] < 0 ? 'dn' : ''}">${eok(v[0])}</span>` : ''}</td><td>${v ? `<span class="${v[1] > 0 ? 'up' : v[1] < 0 ? 'dn' : ''}">${eok(v[1])}</span>` : ''}</td><td>${v ? `<span class="${v[2] > 0 ? 'up' : v[2] < 0 ? 'dn' : ''}">${eok(v[2])}</span>` : ''}</td>` : ''}</tr>`; };
+  const grp = g => `<div class="secg"><button data-secg="${esc(g.no)}" aria-expanded="${secOpen.has(g.no)}"><span class="nm">${esc(g.nm)}</span>${pc(g.r)}<span class="sub">▲${g.up} ▼${g.dn}</span></button>
+    ${g.qn ? `<div class="sub" style="margin:-6px 0 8px">외국인 <span class="${g.qf > 0 ? 'up' : 'dn'}">${eok(g.qf)}</span> · 기관 <span class="${g.qi > 0 ? 'up' : 'dn'}">${eok(g.qi)}</span> · 개인 <span class="${g.qp > 0 ? 'up' : 'dn'}">${eok(g.qp)}</span></div>` : ''}
+    ${secOpen.has(g.no) ? `<div style="overflow-x:auto"><table class="st"><tr class="sub"><td>종목</td><td>현재가</td><td>등락률</td><td>거래대금</td>${hasQ ? '<td>기관</td><td>외국인</td><td>개인</td>' : ''}</tr>${(g.s || []).map(row).join('')}</table></div>` : ''}</div>`;
   $('schB').innerHTML = head + G.map(grp).join('');
   $('schB').dataset.sec = '1'; window.__secJ = j;
 }

@@ -627,9 +627,12 @@ async function openDetail(cc, nm, sc) {
       // 최근 2년은 카드와 같은 2년 일정(새 해석)을 쓰고, 그보다 앞 1년만 3년 자료에서 가져옵니다.
       if (d2 && !d2.pending && d2.since) {
         const cut = d2.since;
-        s.events = s.events.filter(e => e.d < cut).concat(d2.events || []).sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
+        // 2년 일정에 빠진 매도는 3년 자료에서 가져옵니다(그래프 막대에만 있고 아래 목록에는 없던 것: 비씨엔씨 26.01 매도).
+        const has2 = new Set((d2.events || []).map(e => e.c + '|' + e.n + '|' + e.q));
+        const sells3 = s.events.filter(e => e.d >= cut && e.c === 'S' && !has2.has(e.c + '|' + e.n + '|' + e.q) && !(d2.events || []).some(x => x.c === 'S' && x.q === e.q && Math.abs(new Date(x.d.replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3')) - new Date(e.d.replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3'))) <= 7 * 864e5));
+        s.events = s.events.filter(e => e.d < cut).concat(d2.events || [], sells3).sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
         const m2 = {}; (d2.months || []).forEach(o => { m2[o.m] = o; });
-        s.months = s.months.map(o => m2[o.m] ? Object.assign({ m: o.m, buy: 0, sell: 0, gift: 0 }, m2[o.m]) : o);
+        s.months = s.months.map(o => m2[o.m] ? Object.assign({ m: o.m, buy: 0, sell: 0, gift: 0 }, m2[o.m], sells3.some(e => e.d.slice(0, 6) === o.m) ? { sell: (m2[o.m].sell || 0) + sells3.filter(e => e.d.slice(0, 6) === o.m).reduce((x, e) => x + (e.amt || 0), 0) } : {}) : o);
         (d2.months || []).forEach(o => { if (!s.months.some(x => x.m === o.m)) s.months.push(Object.assign({ sell: 0 }, o)); });
         s.buy = 0; s.sell = 0; s.gift = 0; s.tr = 0; s.trN = 0;
         s.events.forEach(e => { if (e.c === 'B') s.buy += e.amt || 0; else if (e.c === 'S') s.sell += e.amt || 0; else if (e.c === 'G') s.gift += e.amt || 0; else if (e.c === 'T') { s.tr += e.amt || 0; s.trN++; } });

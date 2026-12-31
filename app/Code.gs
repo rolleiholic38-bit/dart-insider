@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-31 v60';
+var APP_VERSION = '12-31 v61';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -250,10 +250,10 @@ var PV_PLAN = 7; // 거래계획보고서 해석 버전 (7: '직전 6개월 세�
 var PV_BIG = 8; // 5: 변동 전 '-'·비고 칸 사유 · 6: 검증에서 신규선임·임원퇴임·신규상장 줄 건너뜀 · 7: 취득자금 표를 사람별로(per) · 8: 차입금의 경우 대출 목록(loans)
 var PV_MX = 4;  // 최대주주등소유주식변동신고서 해석 버전(표 맨 위 성명 읽기)
 function docVer_(t) { return t === 'chg' ? PV_CHG : t === 'plan' ? PV_PLAN : t === 'big' ? PV_BIG : t === 'mx' ? PV_MX : PV; }
-function needDoc_(d) { return !d || (d.err ? d.err < 3 : d.v !== docVer_(d.t) || stalePx_(d)); }
+function needDoc_(d) { return !d || (d.err ? d.err < 6 : d.v !== docVer_(d.t) || stalePx_(d)); } // 못 받은 원문은 여섯 번까지 다시
 // 단가 칸 "취득 1,023"·"2,567.5( )"를 못 읽던 예전 해석: 단가 없는 매수·매도 줄이 있는 소유보고·대량보유는 한 번 다시 읽습니다(pp 2).
 function stalePx_(d) {
-  if (!d || d.err || d.pp >= 4 || (d.t !== 'own' && d.t !== 'big')) return false;
+  if (!d || d.err || d.pp >= 5 || (d.t !== 'own' && d.t !== 'big')) return false;
   if ((d.l || []).some(function (l) { return (l.c === 'B' || l.c === 'S') && !l.p; })) return true;
   // "시간외매매(+)"처럼 매수·매도로 못 읽고 남긴 줄이 있던 공시도 한 번 다시 읽습니다.
   return !!(d.chk && ((d.chk.src && d.chk.src.X > 0) || d.chk.ok === false)); // 못 읽은 줄이 있거나 두 해석이 달랐던 공시
@@ -964,7 +964,7 @@ function listDay_(ymd) {
   return c.keep;
 }
 
-function fetchDocs_(rcepts) {
+function fetchDocs_(rcepts, again) {
   var out = {};
   var rs = UrlFetchApp.fetchAll(rcepts.map(function (rc) { return dartReq_('document.xml', { rcept_no: rc }); }));
   rs.forEach(function (r, i) {
@@ -987,6 +987,13 @@ function fetchDocs_(rcepts) {
       if (/<status>020<\/status>|"status":"020"/.test(txt)) throw new Error('OpenDART 하루 요청 한도를 넘었어요.');
     }
   });
+  // 원문을 못 받은 것(빈 응답 등: 피노·바이오비쥬 12/28 "원문을 못 읽었어요")은 잠시 뒤 한 번 더 받아 봅니다.
+  var miss = rcepts.filter(function (rc) { return out[rc] == null; });
+  if (miss.length && !again) {
+    try { Utilities.sleep(2000); } catch (e) {}
+    var o2 = fetchDocs_(miss, true);
+    miss.forEach(function (rc) { if (o2[rc] != null) out[rc] = o2[rc]; });
+  }
   return out;
 }
 
@@ -1088,7 +1095,7 @@ function parseDoc_(reportNm, xml) {
   var k = kindOf_(reportNm) || 'own';
   var out = k === 'plan' ? parsePlan_(tables_(xml), xml) : parseOwn_(tables_(xml), k);
   out.v = docVer_(k);
-  out.pp = 4; // 4: 검증에서 방법 '-' 줄에 윗줄 사유를 잇지 않음 · 1: 단가 칸 두 줄을 따로 읽는 해석 · 2: '취득 1,023'·소수점 단가 · 3: 검증의 다른 방식도 시간외매매(+/-)를 매수·매도로
+  out.pp = 5; // 5: 검증에서 주식 아닌 증권 줄 빼기 · 4: 검증에서 방법 '-' 줄에 윗줄 사유를 잇지 않음 · 1: 단가 칸 두 줄을 따로 읽는 해석 · 2: '취득 1,023'·소수점 단가 · 3: 검증의 다른 방식도 시간외매매(+/-)를 매수·매도로
   try { out.chk = verifyDoc_(k, xml, out); } catch (e) { out.chk = { err: String(e && e.message || e).slice(0, 80) }; }
   return out;
 }
@@ -1183,6 +1190,8 @@ function verifyDoc_(k, xml, parsed) {
       // 그 줄만 건너뛰고, 아래에 따로 적힌 장내매수 등은 그대로 셉니다.
       if (reason && /(선임|퇴임|취임|사임|해임|신규상장)/.test(String(reason).replace(/\s+/g, ''))) { lastR = null; return; }
       if (reason && /^(취득\/?처분|취득|처분)$/.test(String(reason).replace(/\s+/g, ''))) reason = null; // 머리칸 낱말
+      // 주식 종류 칸이 전환사채권·신주인수권부사채권 같은 주식 아닌 증권이면 앱 해석처럼 세지 않습니다(비엘팜텍 12/28 상상콘텐츠투자조합 -353,774).
+      if (row.some(function (c) { var x = String(c).replace(/\s+/g, ''); return x && x !== String(reason || '').replace(/\s+/g, '') && x.length <= 20 && NONSTOCK_RE.test(x) && !/\([+\-－]\)$/.test(x); })) { lastR = null; return; }
       // 앞 줄 사유를 이어 쓰는 건 칸이 합쳐져(rowspan) 이 줄의 칸 수가 모자랄 때만입니다. 방법 칸에 '-'가 적힌 줄(특별관계자 추가에 따른 증감 등: 드림인사이트 12/24 케이 바이오테크 조합)은 거래가 아닙니다.
       var full = row.length >= maxLen;
       if (reason) lastR = reason; else reason = full ? null : lastR;
@@ -1397,7 +1406,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 33; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 34; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

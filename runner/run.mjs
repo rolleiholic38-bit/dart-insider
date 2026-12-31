@@ -139,6 +139,8 @@ export function exportSite(ctx) {
     const v = res.get(k); if (!v) continue;
     writeFileSync(path.join(SITE, 'data/r', m[1] + '.json'), JSON.stringify(v));
     dates.push(m[1]);
+    // 검증 점검: 최근 날짜에 두 해석이 다르거나 원문을 못 읽은 공시
+    if (m[1] >= ctx.ymdShift_(G.Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyyMMdd'), -5)) (v.verify || []).filter(x => x.ok === false || x.err).forEach(x => console.log('[검증 다름]', m[1], x.corp, x.k, x.flr, x.err ? '원문 못 읽음 ' + x.err : x.why, x.n));
   }
   for (const k of G.sheetKeys('sched')) {
     const m = k.match(/^sc2:(\d+):(\d{8})$/); if (!m) continue;

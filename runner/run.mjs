@@ -111,7 +111,8 @@ function debugItem(ctx, ymd, code) {
     });
   }
   const r = ctx.store_('result').get('r:' + ymd);
-  (r.items || []).filter(i => i.code === code).forEach(i => { const d = ctx.store_('docs').get('d:' + i.rcept) || {}; console.log('debug item', i.rcept, i.kind, i.flr, 'buy', Math.round(i.buy || 0), 'gift', Math.round(i.gift || 0), 'fund', JSON.stringify(i.fund || null), 'lines', JSON.stringify(i.lines || []).slice(0, 400), 'parsed', (d.l || []).map(l => l.c + ':' + l.r + ':' + l.d + ':' + l.w + ':' + l.q + '@' + l.p).join(' ').slice(0, 400), JSON.stringify(d.ratio || null)); });
+  try { console.log('debug pref', code, JSON.stringify(ctx.prefCode_(code)), ctx.prefClose_(code, '3우선주(전환)', ymd), ctx.prefClose_(code, '우선주', ymd)); } catch (e) { console.log('debug pref 오류', e.message); }
+  (r.items || []).filter(i => i.code === code).forEach(i => { const d = ctx.store_('docs').get('d:' + i.rcept) || {}; console.log('debug kinds', i.rcept, 'pp', d.pp, JSON.stringify((d.l || []).map(l => l.c + ':' + (l.k || ''))));  console.log('debug item', i.rcept, i.kind, i.flr, 'buy', Math.round(i.buy || 0), 'gift', Math.round(i.gift || 0), 'fund', JSON.stringify(i.fund || null), 'lines', JSON.stringify(i.lines || []).slice(0, 400), 'parsed', (d.l || []).map(l => l.c + ':' + l.r + ':' + l.d + ':' + l.w + ':' + l.q + '@' + l.p).join(' ').slice(0, 400), JSON.stringify(d.ratio || null)); });
   let it = (r.items || []).find(i => i.code === code);
   if (!it) { const corp0 = ctx.store_('corp'); const cc = (G.sheetKeys('corp').find(k => /^c:/.test(k) && (corp0.get(k) || {}).s === code) || '').slice(2); if (!cc) return console.log('debug: 없음'); it = { cc, ins: null, ins2: null }; }
   const corp = ctx.store_('corp'), docs = ctx.store_('docs');

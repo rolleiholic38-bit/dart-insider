@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-31 v72';
+var APP_VERSION = '12-31 v73';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -419,7 +419,7 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
   var bestK = {}, bestD = {};
   (targets || []).filter(function (t) { return t.corp_code === cc; }).forEach(function (t) { var dd = docs.get('d:' + t.rcept_no); ((dd && dd.l) || []).forEach(function (l) { var kk = (l.d || '') + '|' + Math.abs(l.q || 0); if (prefSpec_(l.k) > prefSpec_(bestK[kk])) bestK[kk] = l.k; if (prefSpec_(l.k) > prefSpec_(bestD[l.d || ''])) bestD[l.d || ''] = l.k; }); });
   // 수량이 같은 줄이 없으면(최대주주변동의 합계 줄 136.9만주 등) 같은 날 가장 자세한 우선주 종류로
-  pAt.best = function (d, q) { return bestK[String(d || '') + '|' + q] || bestD[String(d || '')] || null; };
+  pAt.best = function (d, q) { var a = bestK[String(d || '') + '|' + q], b = bestD[String(d || '')]; return (prefSpec_(b) > prefSpec_(a) ? b : a) || null; };
   var pDay = pAt(ymd);
 
   // 이 공시의 금액

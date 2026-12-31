@@ -17,7 +17,8 @@ async function getText(url, enc = 'euc-kr', tries = 2) {
     try {
       const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(15000) });
       if (r.ok) return new TextDecoder(enc).decode(await r.arrayBuffer());
-    } catch (e) {}
+      if (i === tries - 1) log('HTTP', r.status, url);
+    } catch (e) { if (i === tries - 1) log('받기 오류', e.message, url); }
     await new Promise(res => setTimeout(res, 600));
   }
   return null;
@@ -76,7 +77,11 @@ export async function sectorStep(deadline) {
   if (prev && prev.fin && !open) { log(td, '마감 값 있음'); return; }
   const g = await getText(BASE + '/sise/sise_group.naver?type=upjong');
   const groups = g ? parseGroups(g) : [];
-  if (!groups.length) { log('업종 목록을 못 읽음'); return; }
+  if (!groups.length) {
+    const k = g ? g.indexOf('upjong') : -1;
+    log('업종 목록을 못 읽음', g ? `길이 ${g.length}` : '응답 없음', g ? JSON.stringify(g.slice(Math.max(0, k - 300), k + 600)) : '', g ? JSON.stringify(g.slice(0, 300)) : '');
+    return;
+  }
   let i = 0, miss = 0;
   const work = async () => {
     while (i < groups.length && Date.now() < deadline) {

@@ -443,5 +443,24 @@ if (process.argv[2] && existsSync(process.argv[2])) {
   const b = C.parseDoc_('주식등의대량보유상황보고서(일반)', T([H2, ['CNGR Hong Kong Hongchuang NewEnergy Co., Limited', '8368000TP3BU5B8TNE20', '2026년 12월 23일', '시간외매매(-)', '의결권있는 주식', '9,240,924', '-2,431,300', '6,809,624', '5,707', '(-)', '-'], ['CNGR Hong Kong Hongchuang NewEnergy Co., Limited', '8368000TP3BU5B8TNE20', '2026년 12월 23일', '시간외매매(-)', '의결권있는 주식', '6,809,624', '-338,700', '6,470,924', '5,904', '(-)', '-']]));
   ok('피노: 시간외매매(-) 매도 277만주, 검증 일치', b.l.filter(l => l.c === 'S').reduce((s, l) => s - l.q, 0) === 2770000 && b.chk.ok === true && b.chk.src.S === 2770000, { l: b.l, chk: b.chk });
 }
+{ // 섹터: 네이버 업종 시세 화면 모양(업종 목록, 업종 안 종목, 종목 외국인·기관)
+  const S = await import('./sector.mjs');
+  const g = S.parseGroups(`<table class="type_1"><tr><th>업종명</th></tr>
+<tr><td style="padding-left:10px;"><a href="/sise/sise_group_detail.naver?type=upjong&no=278">반도체와반도체장비</a></td>
+<td class="number"><span class="tah p11 red01">\n+3.12%\n</span></td><td class="number">150</td><td class="number">120</td><td class="number">5</td><td class="number">25</td><td><div class="graph"></div></td></tr>
+<tr><td><a href="/sise/sise_group_detail.naver?type=upjong&amp;no=261">은행</a></td><td class="number"><span class="tah p11 nv01">-1.05%</span></td><td class="number">10</td><td class="number">2</td><td class="number">0</td><td class="number">8</td></tr></table>`);
+  ok('섹터: 업종 목록과 등락률(부호·하락)', g.length === 2 && g[0].no === '278' && g[0].r === 3.12 && g[0].n === 150 && g[0].up === 120 && g[1].no === '261' && g[1].r === -1.05, g);
+  const d = S.parseDetail(`<table class="type_5"><tr><th>종목명</th></tr>
+<tr><td class="name"><div class="name_area"><a href="/item/main.naver?code=005930">삼성전자</a> <span>*</span></div></td>
+<td class="number">55,300</td><td class="number"><img alt="상승"><span class="tah p11 red02">1,200</span></td><td class="number"><span class="tah p11 red01">+2.22%</span></td>
+<td class="number">55,300</td><td class="number">55,400</td><td class="number">12,345,678</td><td class="number">681,234</td><td class="number">10,000,000</td><td></td></tr>
+<tr><td class="name"><div class="name_area"><a href="/item/main.naver?code=000660">SK하이닉스</a></div></td>
+<td class="number">120,500</td><td class="number"><img alt="하락"><span class="tah p11 nv01">500</span></td><td class="number"><span class="tah p11 nv01">0.41%</span></td>
+<td class="number">1</td><td class="number">1</td><td class="number">2</td><td class="number">3,000</td><td class="number">1</td></tr></table>`);
+  ok('섹터: 업종 안 종목 [코드, 이름, 현재가, 등락률, 거래대금]', JSON.stringify(d) === JSON.stringify([['005930', '삼성전자', 55300, 2.22, 681234], ['000660', 'SK하이닉스', 120500, -0.41, 3000]]), d);
+  const f = `<table class="type2"><tr><th>날짜</th></tr><tr onmouseover="x"><td class="tc"><span class="tah p10 gray03">2026.12.30</span></td><td class="num"><span class="tah p11">55,300</span></td><td class="num"><span class="tah p11 red02">1,200</span></td><td class="num"><span class="tah p11 red01">+2.22%</span></td><td class="num"><span class="tah p11">12,345,678</span></td><td class="num"><span class="tah p11 red01">+1,234,567</span></td><td class="num"><span class="tah p11 nv01">-98,765</span></td><td class="num">3,000,000,000</td><td class="num">50.12%</td></tr>
+<tr><td class="tc"><span>2026.12.29</span></td><td class="num">54,100</td><td>0</td><td>0.00%</td><td>1</td><td>+5</td><td>+6</td><td>1</td><td>1%</td></tr></table>`;
+  ok('수급: 그날 기관·외국인 순매매 수량', JSON.stringify(S.parseFrgn(f, '20261230')) === '[1234567,-98765]' && JSON.stringify(S.parseFrgn(f, '20261229')) === '[5,6]' && S.parseFrgn(f, '20261231') === null);
+}
 console.log(`회귀 테스트 ${pass}개 통과, ${fail}개 실패`);
 if (fail) process.exit(1);

@@ -10,7 +10,7 @@ async function probe() {
     try {
       const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36', Referer: new URL(url).origin + '/' } });
       const t = await r.text();
-      console.log('[probe]', r.status, t.length, url);
+      console.log('[probe]', r.status, t.length, url, '→', r.url);
       const txt = t.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
       console.log('[probe text]', txt.slice(0, 1200));
       const urls = [...new Set([...t.matchAll(/["'(]((?:https?:)?\/?[\w./-]*(?:\.json|\.aspx|\.asp|ajax|api)[\w./?=&%-]*)/gi)].map(m => m[1]))].slice(0, 60);

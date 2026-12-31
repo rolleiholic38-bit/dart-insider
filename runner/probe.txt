@@ -1,5 +1,6 @@
-https://navercomp.wisereport.co.kr/company/ajax/cF5002.aspx?cmp_cd=005930&dt=20261224&yymm=201712&frq=Y&acc_cd=122700&fingubun=MAIN&chartType=svg
-https://navercomp.wisereport.co.kr/company/ajax/cF5002.aspx?cmp_cd=005930&dt=20171229&yymm=201712&frq=Y&acc_cd=122700&fingubun=MAIN&chartType=svg
-https://navercomp.wisereport.co.kr/company/ajax/cF5002.aspx?cmp_cd=005930&dt=20261224&yymm=202212&frq=Y&acc_cd=122700&fingubun=MAIN&chartType=svg
-https://navercomp.wisereport.co.kr/company/ajax/c1050001_data.aspx?flag=3&cmp_cd=005930&finGubun=MAIN&frq=0&sDT=20171229&chartType=svg
-https://navercomp.wisereport.co.kr/company/ajax/c1050001_data.aspx?flag=5&cmp_cd=005930&finGubun=MAIN&frq=0&sDT=20261224&chartType=svg
+https://finance.naver.com/sise/sise_group.naver?type=upjong industry 반도체 __NEXT_DATA__
+https://m.stock.naver.com/api/stocks/industry?page=1&pageSize=3
+https://m.stock.naver.com/api/stocks/industry/278?page=1&pageSize=3
+https://m.stock.naver.com/api/stock/005930/trend?pageSize=3
+https://m.stock.naver.com/api/stock/005930/integration dealTrendInfos
+https://finance.naver.com/item/frgn.naver?code=005930 2026.12.30

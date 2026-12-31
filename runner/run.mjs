@@ -192,6 +192,7 @@ export function exportSite(ctx) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  try { await import('./probe.mjs'); } catch (e) { console.log('[probe] 오류', e.message); }
   const ctx = loadApp();
   try {
     const { ymd, out } = runOnce(ctx, process.env.YMD);

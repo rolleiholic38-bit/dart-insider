@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-31 v70';
+var APP_VERSION = '12-31 v71';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -415,6 +415,10 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
   var price = m.price || (pxs && pxs.length ? pxs[pxs.length - 1][1] : null) ||
     (m.cap && d.scale && d.scale.total ? Math.round(m.cap / d.scale.total) : null);
   var pAt = priceFn_(pxs, price, x.stock_code); // 단가 없는 거래는 공시일 종가로 추정(우선주는 그 우선주 종가)
+  // 같은 날 같은 회사의 다른 공시(대량보유·최대주주변동)에 더 자세한 주식 종류가 적혀 있으면 그것으로 우선주를 고릅니다(아모레퍼시픽홀딩스: 소유보고 "우선주", 대량보유 "전환될주식")
+  var bestK = {};
+  (targets || []).filter(function (t) { return t.corp_code === cc; }).forEach(function (t) { var dd = docs.get('d:' + t.rcept_no); ((dd && dd.l) || []).forEach(function (l) { var kk = (l.d || '') + '|' + Math.abs(l.q || 0); if (prefSpec_(l.k) > prefSpec_(bestK[kk])) bestK[kk] = l.k; }); });
+  pAt.best = function (d, q) { return bestK[String(d || '') + '|' + q] || null; };
   var pDay = pAt(ymd);
 
   // 이 공시의 금액
@@ -424,7 +428,8 @@ function buildItem_(x, d, ymd, since, corp, docs, targets) {
       if (l.c === 'S' || (l.c === 'B' && NOTBUY_RE.test(l.r || ''))) return; // 카드에는 매수·증여 줄만
       var lp = l.p, cl = pAt.strict(l.d || ymd);
       if (lp && cl && (lp > cl * 60 || lp * 60 < cl || (lp === Math.abs(l.q) && (lp > cl * 3 || lp * 3 < cl)))) lp = null; // 단가 점검(그날 종가와 60배 넘게 다르면 종가로: 두 줄이 붙은 단가는 수천 배)
-      var p = lp || (PREF_RE.test(l.k || '') ? pAt.pref(l.k, l.d || ymd) : null) || pDay;
+      var kb = pAt.best(l.d || ymd, Math.abs(l.q)), kk = prefSpec_(kb) > prefSpec_(l.k) ? kb : l.k;
+      var p = lp || (PREF_RE.test(kk || '') && !/보통/.test(kk) ? pAt.pref(kk, l.d || ymd) : null) || pDay;
       lines.push({ r: l.r, d: l.d, w: l.w || '', q: l.q, p: lp, amt: p ? Math.abs(l.q) * p : null });
     });
     // 한 공시 안에서도 증여는 주는 쪽·받는 쪽이 같이 나올 수 있어 일정 계산과 같은 방식으로 셉니다.
@@ -597,7 +602,8 @@ function events_(rows, docs, price, withSell, instRatio) {
         else { slot.co = Math.max(slot.co, cnt[ck]); if (!slot.give) slot.give = lw; }
       } else slot.c = Math.max(slot.c, cnt[ck]);
       if (withSell) { slot.ns = slot.ns || []; if (slot.ns.indexOf(r.n) < 0) slot.ns.push(r.n); }
-      if (!slot.e) { slot.e = { rd: r.d, d: l.d || r.d, w: lw, q: q, p: l.p || null, src: KIND_LABEL[r.k] || '', n: r.n, ra: d.ratio && d.ratio.a != null ? d.ratio.a : null }; if (PREF_RE.test(l.k || '')) slot.e.kp = l.k; }
+      if (!slot.e) { slot.e = { rd: r.d, d: l.d || r.d, w: lw, q: q, p: l.p || null, src: KIND_LABEL[r.k] || '', n: r.n, ra: d.ratio && d.ratio.a != null ? d.ratio.a : null }; if (PREF_RE.test(l.k || '') && !/보통/.test(l.k)) slot.e.kp = l.k; }
+      else if (prefSpec_(l.k) > prefSpec_(slot.e.kp) && !/보통/.test(l.k)) slot.e.kp = l.k; // 같은 거래가 여러 공시에 나오면 더 자세한 주식 종류로
       else {
         if (!slot.e.p && l.p) slot.e.p = l.p;
         if (r.k === 'own' && slot.e.src !== '소유보고') { slot.e.src = '소유보고'; slot.e.n = r.n; }
@@ -808,13 +814,22 @@ function closeOn_(px, ymd) {
 /** 단가가 없는 거래의 추정가: 공시일 종가 → 없으면 주어진 값 */
 function priceFn_(px, fallback, code) { var f = function (d) { return closeOn_(px, d) || fallback; }; f.strict = function (d) { return closeOn_(px, d); }; f.pref = function (k, d) { return prefClose_(code, k, d); }; return f; }
 /* 우선주: 공시의 주식 종류가 상장된 우선주(예: 아모레퍼시픽홀딩스 3우선주(전환) → 3우C)면 그 우선주 종가로 금액을 셉니다. */
-var PREF_RE = /우선/, PREFC_ = {}, PREFPX_ = {};
-function prefAt_(price, e) { if (!e || !e.kp || !price || typeof price.pref !== 'function') return null; var v = price.pref(e.kp, e.d || e.rd); if (v) e.pref = 1; return v || null; }
+// 우선주 줄: "우선주"·"3우선주(전환)"·"종류주식"·"의결권있는 주식으로 전환될주식" 등(보통주 제외)
+var PREF_RE = /(우선|종류주식|전환될|전환주식)/, PREFC_ = {}, PREFPX_ = {};
+function prefSpec_(k) { k = String(k || ''); return !PREF_RE.test(k) ? 0 : /\d\s*(?:종|우)/.test(k) ? 3 : /전환/.test(k) ? 2 : 1; } // 주식 종류 글이 얼마나 구체적인지
+function prefAt_(price, e) {
+  if (!e || !e.kp || !price || typeof price.pref !== 'function') return null;
+  var b = typeof price.best === 'function' ? price.best(e.d || e.rd, e.q) : null, k = prefSpec_(b) > prefSpec_(e.kp) ? b : e.kp; // 같은 날 다른 공시에 더 자세한 종류가 있으면 그것으로
+  var v = price.pref(k, e.d || e.rd); if (v) e.pref = 1; return v || null;
+}
 function prefPick_(kindTxt, cands) {
   // cands: [[코드, 이름], ...] (보통주 제외). "3우선주" → 이름에 "3우", 숫자 없으면 숫자 없는 "…우"
   var m = String(kindTxt || '').match(/(\d)\s*(?:종|우)/), dg = m ? m[1] : (/제\s*(\d)/.test(kindTxt) ? RegExp.$1 : '');
-  var hit = cands.filter(function (c) { return dg ? new RegExp(dg + '우').test(c[1]) : /우[A-Z]?(\(전환\))?$/.test(c[1]) && !/\d우/.test(c[1]); });
-  if (hit.length === 1) return hit[0][0];
+  if (dg) { var h1 = cands.filter(function (c) { return new RegExp(dg + '우').test(c[1]); }); if (h1.length === 1) return h1[0][0]; }
+  // "전환"이 들어간 종류(전환우선주·전환될주식)는 이름 끝이 B·C 같은 신형 우선주
+  if (/전환/.test(kindTxt)) { var h2 = cands.filter(function (c) { return /우[A-Z]$/.test(c[1]); }); if (h2.length === 1) return h2[0][0]; }
+  var h3 = cands.filter(function (c) { return /우$/.test(c[1]) && !/\d우/.test(c[1]); });
+  if (h3.length === 1 && !dg) return h3[0][0];
   return cands.length === 1 ? cands[0][0] : null;
 }
 function prefCode_(code) {

@@ -28,7 +28,7 @@ var CFG = {
   AUTO_TO_HOUR: 21
 };
 var DART = 'https://opendart.fss.or.kr/api/';
-var APP_VERSION = '12-31 v59';
+var APP_VERSION = '12-31 v60';
 
 /* ===================== 웹 앱 진입점 ===================== */
 
@@ -253,10 +253,10 @@ function docVer_(t) { return t === 'chg' ? PV_CHG : t === 'plan' ? PV_PLAN : t =
 function needDoc_(d) { return !d || (d.err ? d.err < 3 : d.v !== docVer_(d.t) || stalePx_(d)); }
 // 단가 칸 "취득 1,023"·"2,567.5( )"를 못 읽던 예전 해석: 단가 없는 매수·매도 줄이 있는 소유보고·대량보유는 한 번 다시 읽습니다(pp 2).
 function stalePx_(d) {
-  if (!d || d.err || d.pp >= 3 || (d.t !== 'own' && d.t !== 'big')) return false;
+  if (!d || d.err || d.pp >= 4 || (d.t !== 'own' && d.t !== 'big')) return false;
   if ((d.l || []).some(function (l) { return (l.c === 'B' || l.c === 'S') && !l.p; })) return true;
   // "시간외매매(+)"처럼 매수·매도로 못 읽고 남긴 줄이 있던 공시도 한 번 다시 읽습니다.
-  return !!(d.chk && d.chk.src && d.chk.src.X > 0);
+  return !!(d.chk && ((d.chk.src && d.chk.src.X > 0) || d.chk.ok === false)); // 못 읽은 줄이 있거나 두 해석이 달랐던 공시
 }
 
 /** 원문을 묶음으로 읽어 해석해 둡니다. 시간이 모자라면 남은 개수를 돌려줍니다. */
@@ -1088,7 +1088,7 @@ function parseDoc_(reportNm, xml) {
   var k = kindOf_(reportNm) || 'own';
   var out = k === 'plan' ? parsePlan_(tables_(xml), xml) : parseOwn_(tables_(xml), k);
   out.v = docVer_(k);
-  out.pp = 3; // 1: 단가 칸 두 줄을 따로 읽는 해석 · 2: '취득 1,023'·소수점 단가 · 3: 검증의 다른 방식도 시간외매매(+/-)를 매수·매도로
+  out.pp = 4; // 4: 검증에서 방법 '-' 줄에 윗줄 사유를 잇지 않음 · 1: 단가 칸 두 줄을 따로 읽는 해석 · 2: '취득 1,023'·소수점 단가 · 3: 검증의 다른 방식도 시간외매매(+/-)를 매수·매도로
   try { out.chk = verifyDoc_(k, xml, out); } catch (e) { out.chk = { err: String(e && e.message || e).slice(0, 80) }; }
   return out;
 }
@@ -1167,6 +1167,7 @@ function verifyDoc_(k, xml, parsed) {
   var sum = { B: 0, S: 0, GO: 0, GI: 0, X: 0 }, rowsN = 0, bad = 0, seenRow = {};
   T.forEach(function (t) {
     var lastR = null; // 사유 칸이 여러 줄에 걸쳐 합쳐진 경우(rowspan) 앞 줄의 사유를 이어 씁니다
+    var maxLen = 0; t.rows.forEach(function (r) { if (r.length > maxLen) maxLen = r.length; });
     // 사람마다 표를 따로 두고 맨 위에 "성명 | 홍길동"으로 적는 신고서(최대주주등소유주식변동신고서)
     var tWho = '';
     t.rows.forEach(function (r) { for (var ci = 0; ci + 1 < r.length && !tWho; ci++) if (/^성\s*명$/.test(String(r[ci]).replace(/\s+/g, '')) && /[가-힣A-Za-z]/.test(r[ci + 1])) tWho = String(r[ci + 1]).trim(); });
@@ -1182,7 +1183,9 @@ function verifyDoc_(k, xml, parsed) {
       // 그 줄만 건너뛰고, 아래에 따로 적힌 장내매수 등은 그대로 셉니다.
       if (reason && /(선임|퇴임|취임|사임|해임|신규상장)/.test(String(reason).replace(/\s+/g, ''))) { lastR = null; return; }
       if (reason && /^(취득\/?처분|취득|처분)$/.test(String(reason).replace(/\s+/g, ''))) reason = null; // 머리칸 낱말
-      if (reason) lastR = reason; else reason = lastR;
+      // 앞 줄 사유를 이어 쓰는 건 칸이 합쳐져(rowspan) 이 줄의 칸 수가 모자랄 때만입니다. 방법 칸에 '-'가 적힌 줄(특별관계자 추가에 따른 증감 등: 드림인사이트 12/24 케이 바이오테크 조합)은 거래가 아닙니다.
+      var full = row.length >= maxLen;
+      if (reason) lastR = reason; else reason = full ? null : lastR;
       if (!reason) return;
       var vals = row.map(function (c) { var x = String(c).replace(/\s+/g, ''); return x === '-' ? 0 : num_(x); });
       var found = false;
@@ -1394,7 +1397,7 @@ function fixDoc_(n, d) {
   o.l0 = l0; o.l = out; o.fx = f;
   return o;
 }
-var INST_V = 32; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
+var INST_V = 33; // 기관·중복 판단 규칙 버전(바뀌면 종목검색 결과를 다시 만듦)
 function isInst_(name) {
   var s = String(name || '').trim();
   if (!s) return false;

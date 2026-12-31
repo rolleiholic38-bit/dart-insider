@@ -922,8 +922,14 @@ function dartReq_(path, params) {
 }
 
 function dartJson_(path, params) {
-  var r = UrlFetchApp.fetch(dartReq_(path, params).url, { muteHttpExceptions: true });
-  var j = JSON.parse(r.getContentText('UTF-8'));
+  // OpenDART가 가끔 빈 응답을 줍니다(12/31 업데이트가 멈춘 원인). 세 번까지 다시 받고, 그래도 안 되면 알 수 있는 오류로 끝냅니다.
+  var j = null, txt = '';
+  for (var t = 0; t < 3 && !j; t++) {
+    if (t) Utilities.sleep(1500 * t);
+    txt = UrlFetchApp.fetch(dartReq_(path, params).url, { muteHttpExceptions: true }).getContentText('UTF-8');
+    try { j = JSON.parse(txt); } catch (e) { j = null; }
+  }
+  if (!j) throw new Error('OpenDART 응답을 읽지 못했어요(빈 응답 ' + String(txt || '').length + '자): ' + path);
   if (j.status === '000' || j.status === '013') return j;
   throw new Error('OpenDART 오류 ' + j.status + ': ' + j.message);
 }

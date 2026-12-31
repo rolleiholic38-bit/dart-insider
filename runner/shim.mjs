@@ -101,7 +101,7 @@ function formatDate(d, tz, fmt) {
     H: String(Number(parts.hour)), u: String(dow)
   })[t]);
 }
-export const Utilities = { formatDate, unzip: (blob) => unzip(blob.bytes) };
+export const Utilities = { formatDate, unzip: (blob) => unzip(blob.bytes), sleep: (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } };
 
 /* ---------- 시트(저장소) ---------- */
 const sheets = readJson('sheets.json', {});

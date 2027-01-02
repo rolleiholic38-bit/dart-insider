@@ -11,9 +11,10 @@ async function probe() {
     try {
       const hd = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36', Referer: /krx/.test(url) ? 'https://data.krx.co.kr/contents/MDC/MDI/mdiLoader/index.cmd?menuId=MDC0201020303' : new URL(url).origin + '/' };
       if (body) hd['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
+      hd.Origin = 'https://rolleiholic38-bit.github.io';
       const r = await fetch(url, body ? { method: 'POST', headers: hd, body } : { headers: hd });
       const t = await r.text();
-      console.log('[probe]', r.status, t.length, url, '→', r.url);
+      console.log('[probe]', r.status, t.length, url, '→', r.url, 'ACAO', r.headers.get('access-control-allow-origin'));
       const txt = t.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
       console.log('[probe text]', txt.slice(0, 1200)); try { const jj = JSON.parse(t); if (jj.output) console.log('[probe rows]', jj.output.length, JSON.stringify(Object.keys(jj.output[0] || {}))); } catch (e) {}
       const urls = [...new Set([...t.matchAll(/["'(]((?:https?:)?\/?[\w./-]*(?:\.json|\.aspx|\.asp|ajax|api)[\w./?=&%-]*)/gi)].map(m => m[1]))].slice(0, 60);

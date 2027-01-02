@@ -93,6 +93,10 @@ export function exportExtras(site) {
     });
     const o = path.join(site, 'data/dis'); mkdirSync(o, { recursive: true });
     for (const [c, a] of by) { writeFileSync(path.join(o, c + '.json'), JSON.stringify(a)); nd++; }
+    // 모은 날짜 범위: 화면에서 "언제부터 모았는지" 보여 주려고
+    const ds = readdirSync(DD).filter(f => /^\d{8}\.json$/.test(f)).map(f => f.slice(0, 8)).sort();
+    writeFileSync(path.join(o, 'range.json'), JSON.stringify({ from: ds[0] || '', to: ds[ds.length - 1] || '', n: ds.length }));
+    try { readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'debug.txt'), 'utf8').split(/\s+/).filter(Boolean).forEach(c => console.log('[공시목록] 대조', c, JSON.stringify((by.get(c) || []).slice(0, 5)), '뉴스', (rj(path.join(ND, c + '.json'), { n: [] }).n || []).length, '건')); } catch (e) {}
   }
   if (existsSync(ND)) {
     const o = path.join(site, 'data/news'); mkdirSync(o, { recursive: true });

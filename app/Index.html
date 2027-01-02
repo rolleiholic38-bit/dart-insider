@@ -904,12 +904,13 @@ async function showExtra(kind, sc) {
   const box = $('xBox'); if (!box) return;
   if (xOpen === kind + sc) { xOpen = ''; box.innerHTML = ''; return; }
   xOpen = kind + sc; box.innerHTML = '<div class="msg">불러오는 중…</div>';
-  const j = await getJson('data/' + (kind === 'dis' ? 'dis' : 'news') + '/' + sc + '.json');
+  const [j, rg] = await Promise.all([getJson('data/' + (kind === 'dis' ? 'dis' : 'news') + '/' + sc + '.json'), kind === 'dis' ? getJson('data/dis/range.json') : null]);
   if (xOpen !== kind + sc || !$('xBox')) return;
   const d8 = d => d.slice(2, 4) + '.' + d.slice(4, 6) + '.' + d.slice(6, 8);
   if (kind === 'dis') {
     const a = j || [];
-    box.innerHTML = `<div class="xlist"><div class="kv"><b>최근 공시</b> <span class="sub">최근 30일 · ${a.length}건</span></div>${a.length ? a.map(r => `<div class="xrow"><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(r[0])}" target="_blank" rel="noopener">${esc(r[1])}</a><div class="sub">${esc(d8(r[3] || r[0]))} · ${esc(r[2])}</div></div>`).join('') : '<div class="msg">최근 30일 동안 공시가 없어요.</div>'}</div>`;
+    const part = rg && rg.n && rg.n < 30, span = rg && rg.from ? `${d8(rg.from)}~${d8(rg.to)}` : '최근 30일';
+    box.innerHTML = `<div class="xlist"><div class="kv"><b>최근 공시</b> <span class="sub">${esc(span)} · ${a.length}건</span></div>${part ? `<div class="msg">전 종목 공시를 ${esc(d8(rg.from))}부터 모았어요. 최근 30일이 다 찰 때까지 업데이트마다 이전 날을 채워요.</div>` : ''}${a.length ? a.map(r => `<div class="xrow"><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(r[0])}" target="_blank" rel="noopener">${esc(r[1])}</a><div class="sub">${esc(d8(r[3] || r[0]))} · ${esc(r[2])}</div></div>`).join('') : `<div class="msg">${part ? '모은 기간 안에는' : '최근 30일 동안'} 공시가 없어요.</div>`}</div>`;
   } else {
     const a = (j && j.n) || [];
     const at = j && j.at ? new Date(j.at) : null;

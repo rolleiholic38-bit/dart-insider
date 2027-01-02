@@ -583,7 +583,7 @@ async function load(refresh) {
     data = await call('getData', ymd); render();
     if (/^#verify(-\d{8})?$/.test(location.hash) && !window.__verOpened) { window.__verOpened = 1; openVerify(); }
     { const hs = location.hash.match(/^#sector(?:-(\d+))?(?:-p(\d+))?(-f)?$/); if (hs && !window.__secOpened) { window.__secOpened = 1; secOpen.clear(); if (hs[1]) secOpen.add(hs[1]); if (hs[2]) secPer = +hs[2]; if (hs[3]) secSort = 'f'; openSector(); } }
-    { const hk = location.hash.match(/^#stock-(\w{6})(?:-(dis|news))?$/); if (hk && !window.__stkOpened) { window.__stkOpened = 1; openStock(hk[1], hk[1]).then(() => { if (hk[2]) showExtra(hk[2], hk[1]); }); } }
+    { const hk = location.hash.match(/^#stock-(\w{6})(?:-(dis6|dis|news))?$/); if (hk && !window.__stkOpened) { window.__stkOpened = 1; openStock(hk[1], hk[1]).then(() => { if (hk[2] === 'dis6') { xMore = true; showExtra('dis', hk[1], true); } else if (hk[2]) showExtra(hk[2], hk[1]); }); } }
     if (location.hash === '#dup' && !window.__dupOpened) { window.__dupOpened = 1; openDup(); } // 주소 끝에 #dup 을 붙이면 중복 확인 화면으로 바로 // 주소 끝에 #verify를 붙이면 검증 화면으로 바로
     const age = data.updated ? Date.now() - new Date(data.updated.replace(' ', 'T') + ':00+09:00').getTime() : Infinity;
     const stale = ymd === (info.today || localYmd()) && age > 15 * 60000 && !info.auto;
@@ -899,18 +899,25 @@ async function suggest() {
     : '<div class="msg">맞는 종목이 없어요.</div>';
 }
 /* 종목 화면의 최근 공시(OpenDART 공시검색, 최근 30일)와 최근 뉴스(네이버 증권, 업데이트 때 받아 둠) */
-let xOpen = '';
-async function showExtra(kind, sc) {
+let xOpen = '', xMore = false;
+const ymdAgo = n => { const d = new Date(Date.now() + 9 * 3600000 - n * 86400000); return d.toISOString().slice(0, 10).replace(/-/g, ''); };
+async function showExtra(kind, sc, keep) {
   const box = $('xBox'); if (!box) return;
-  if (xOpen === kind + sc) { xOpen = ''; box.innerHTML = ''; return; }
+  if (xOpen === kind + sc && !keep) { xOpen = ''; box.innerHTML = ''; return; }
+  if (!keep) xMore = false;
   xOpen = kind + sc; box.innerHTML = '<div class="msg">불러오는 중…</div>';
   const [j, rg] = await Promise.all([getJson('data/' + (kind === 'dis' ? 'dis' : 'news') + '/' + sc + '.json'), kind === 'dis' ? getJson('data/dis/range.json') : null]);
   if (xOpen !== kind + sc || !$('xBox')) return;
   const d8 = d => d.slice(2, 4) + '.' + d.slice(4, 6) + '.' + d.slice(6, 8);
   if (kind === 'dis') {
-    const a = j || [];
-    const part = rg && rg.n && rg.n < 30, span = rg && rg.from ? `${d8(rg.from)}~${d8(rg.to)}` : '최근 30일';
-    box.innerHTML = `<div class="xlist"><div class="kv"><b>최근 공시</b> <span class="sub">${esc(span)} · ${a.length}건</span></div>${part ? `<div class="msg">전 종목 공시를 ${esc(d8(rg.from))}부터 모았어요. 최근 30일이 다 찰 때까지 업데이트마다 이전 날을 채워요.</div>` : ''}${a.length ? a.map(r => `<div class="xrow"><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(r[0])}" target="_blank" rel="noopener">${esc(r[1])}</a><div class="sub">${esc(d8(r[3] || r[0]))} · ${esc(r[2])}</div></div>`).join('') : `<div class="msg">${part ? '모은 기간 안에는' : '최근 30일 동안'} 공시가 없어요.</div>`}</div>`;
+    const all = j || [], cut = ymdAgo(30), recent = all.filter(r => (r[3] || r[0].slice(0, 8)) >= cut);
+    const a = xMore ? all : recent, more = all.length - recent.length;
+    const full = rg && rg.n >= 150, part = rg && rg.n && !full;
+    const span = xMore ? (rg && rg.from ? `${d8(rg.from)}~${d8(rg.to)}` : '6개월') : '최근 30일';
+    box.innerHTML = `<div class="xlist"><div class="kv"><b>최근 공시</b> <span class="sub">${esc(span)} · ${a.length}건</span></div>
+      ${a.length ? a.map(r => `<div class="xrow"><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(r[0])}" target="_blank" rel="noopener">${esc(r[1])}</a><div class="sub">${esc(d8(r[3] || r[0]))} · ${esc(r[2])}</div></div>`).join('') : `<div class="msg">${xMore ? '모은 기간' : '최근 30일'} 동안 공시가 없어요.</div>`}
+      ${!xMore ? `<button data-xmore="${esc(sc)}" style="margin-top:8px;width:100%">6개월치 더 보기${more ? ` (${more}건 더)` : ''}</button>` : ''}
+      ${xMore && part ? `<div class="msg">6개월치는 ${esc(d8(rg.from))}부터 모아 두었어요. 업데이트마다 이전 날을 채워요.</div>` : ''}</div>`;
   } else {
     const a = (j && j.n) || [];
     const at = j && j.at ? new Date(j.at) : null;
@@ -921,6 +928,7 @@ async function showExtra(kind, sc) {
 $('schB').addEventListener('click', ev => {
   const a = ev.target.closest('button[data-xdis]'); if (a) return showExtra('dis', a.dataset.xdis);
   const b = ev.target.closest('button[data-xnews]'); if (b) return showExtra('news', b.dataset.xnews);
+  const m = ev.target.closest('button[data-xmore]'); if (m) { xMore = true; return showExtra('dis', m.dataset.xmore, true); }
 });
 /* 종목 화면의 고강도 시그널: 카드·타임라인과 같은 기준(최근 1년 매수·증여의 거래일 시총 대비 비율, 한 사람 20억 이상, 남은 거래계획 포함) */
 function stockHi(sc, s) {

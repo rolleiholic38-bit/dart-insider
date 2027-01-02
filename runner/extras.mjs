@@ -1,5 +1,5 @@
 // 종목 화면의 '최근 공시'와 '최근 뉴스'
-//  - 공시: OpenDART 공시검색(list.json)을 날짜마다 전 종목으로 받아(회사 지정 없이) 종목별로 나눕니다. 최근 30일.
+//  - 공시: OpenDART 공시검색(list.json)을 날짜마다 전 종목으로 받아(회사 지정 없이) 종목별로 나눕니다. 최근 6개월.
 //  - 뉴스: 네이버 증권 종목 뉴스. 휴대폰 브라우저에서는 바로 못 받아서(다른 사이트 요청 막힘) 업데이트 때 받아 둡니다.
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, rmSync, copyFileSync } from 'node:fs';
 import path from 'node:path';
@@ -8,7 +8,7 @@ import * as G from './shim.mjs';
 const DD = path.join(G.STORE, 'dis'), ND = path.join(G.STORE, 'news');
 const rj = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch (e) { return d; } };
 const kst = (d = new Date(), f = 'yyyyMMdd') => G.Utilities.formatDate(d, 'Asia/Seoul', f);
-const DAYS = 30;
+const DAYS = 183; // 6개월
 
 // OpenDART 공시검색 한 줄 → [종목코드, 접수번호, 보고서명, 제출인, 접수일]
 export function disRow(x) { return x && x.stock_code ? [String(x.stock_code), String(x.rcept_no), String(x.report_nm || '').replace(/\s+/g, ' ').trim(), String(x.flr_nm || ''), String(x.rcept_dt || '')] : null; }
@@ -85,11 +85,11 @@ export async function newsStep(first, all, deadline) {
 
 export function exportExtras(site) {
   let nd = 0, nn = 0;
-  // 공시: 종목별 최근 30일, 최근 것부터 30건
+  // 공시: 종목별 최근 6개월, 최근 것부터 200건까지
   if (existsSync(DD)) {
     const by = new Map();
     readdirSync(DD).filter(f => /^\d{8}\.json$/.test(f)).sort().reverse().forEach(f => {
-      (rj(path.join(DD, f), {}).rows || []).forEach(r => { let a = by.get(r[0]); if (!a) by.set(r[0], a = []); if (a.length < 30) a.push(r.slice(1)); });
+      (rj(path.join(DD, f), {}).rows || []).forEach(r => { let a = by.get(r[0]); if (!a) by.set(r[0], a = []); if (a.length < 200) a.push(r.slice(1)); });
     });
     const o = path.join(site, 'data/dis'); mkdirSync(o, { recursive: true });
     for (const [c, a] of by) { writeFileSync(path.join(o, c + '.json'), JSON.stringify(a)); nd++; }

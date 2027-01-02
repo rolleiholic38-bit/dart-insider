@@ -96,7 +96,9 @@ export function exportExtras(site) {
     // 모은 날짜 범위: 화면에서 "언제부터 모았는지" 보여 주려고
     const ds = readdirSync(DD).filter(f => /^\d{8}\.json$/.test(f)).map(f => f.slice(0, 8)).sort();
     writeFileSync(path.join(o, 'range.json'), JSON.stringify({ from: ds[0] || '', to: ds[ds.length - 1] || '', n: ds.length }));
-    try { readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'debug.txt'), 'utf8').split(/\s+/).filter(Boolean).forEach(c => console.log('[공시목록] 대조', c, JSON.stringify((by.get(c) || []).slice(0, 5)), '뉴스', (rj(path.join(ND, c + '.json'), { n: [] }).n || []).length, '건')); } catch (e) {}
+    // 이름으로 적은 것은 섹터 자료에서 코드를 찾습니다
+    const nm2c = {}; try { const sd = path.join(G.STORE, 'sector'), sf = readdirSync(sd).filter(f => /^\d{8}\.json$/.test(f)).sort().pop(); (rj(path.join(sd, sf), {}).g || []).forEach(g => (g.s || []).forEach(x => { nm2c[x[1]] = x[0]; })); } catch (e) {}
+    try { readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'debug.txt'), 'utf8').split(/\s+/).filter(Boolean).map(c => nm2c[c] || c).forEach(c => console.log('[공시목록] 대조', c, JSON.stringify((by.get(c) || []).slice(0, 5)), '뉴스', (rj(path.join(ND, c + '.json'), { n: [] }).n || []).length, '건')); } catch (e) {}
   }
   if (existsSync(ND)) {
     const o = path.join(site, 'data/news'); mkdirSync(o, { recursive: true });

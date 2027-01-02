@@ -286,7 +286,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     try { await flowStep(Math.min(Date.now() + Number(process.env.FLOW_MIN || 4) * 60000, T0 + (JOB_MIN - 12) * 60000)); } catch (e) { console.log('[수급] 오류', e.message); }
     try { await periodStep(Math.min(Date.now() + 2 * 60000, T0 + (JOB_MIN - 12) * 60000)); } catch (e) { console.log('[섹터] 기간 오류', e.message); }
     // 종목 화면의 최근 공시(OpenDART 공시검색, 날짜마다 전 종목)와 최근 뉴스(네이버 증권)
-    try { let nDis = 0; try { nDis = readdirSync(path.join(G.STORE, 'dis')).length; } catch (e) {} disStep(ctx, Math.min(Date.now() + (nDis < 30 ? 8 : 2) * 60000, T0 + (JOB_MIN - 12) * 60000)); } // 지난 30일을 다 모을 때까지는 길게 catch (e) { console.log('[공시목록] 오류', e.message); }
+    try { let nDis = 0; try { nDis = readdirSync(path.join(G.STORE, 'dis')).length; } catch (e) {} disStep(ctx, Math.min(Date.now() + (nDis < 30 ? 8 : 2) * 60000, T0 + (JOB_MIN - 12) * 60000)); } catch (e) { console.log('[공시목록] 오류', e.message); } // 지난 30일을 다 모을 때까지는 길게
     try {
       const res = ctx.store_('result'), first = [];
       for (let i = 0; i <= 3; i++) { const r = res.get('r:' + ctx.ymdShift_(ymd, -i)); ((r && r.items) || []).forEach(it => { if (it.code) first.push(it.code); }); }

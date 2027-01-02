@@ -1,2 +1,0 @@
-https://m.stock.naver.com/api/news/stock/005930?pageSize=3&page=1
-https://m.stock.naver.com/api/stock/005930/news?pageSize=3

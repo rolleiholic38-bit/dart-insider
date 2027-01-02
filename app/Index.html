@@ -43,6 +43,10 @@ header .dw span{position:absolute;left:10px;top:50%;transform:translateY(-50%);p
 .srow .tag{background:var(--acc);color:#fff;border-radius:4px;padding:0 4px;font-size:11px;white-space:nowrap}
 .srow .l2{font-size:12px;color:var(--mute);margin-top:2px}
 .nw{white-space:nowrap}
+.xlist{margin:6px 0 10px;border-top:1px solid var(--line)}
+.xrow{padding:7px 2px;border-bottom:1px solid var(--line)}
+.xrow a{color:var(--ink);font-weight:600;text-decoration:none;overflow-wrap:anywhere}
+.xrow .sub{font-size:12px;margin-top:2px}
 .up{color:#E24B4A}.dn{color:#185FA5}
 #schB table.ft{table-layout:auto;width:max-content;min-width:100%;font-size:12px;margin:0}
 #schB .ft td{padding:4px 6px;border-top:1px solid var(--line);border-bottom:0;text-align:end;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
@@ -579,7 +583,7 @@ async function load(refresh) {
     data = await call('getData', ymd); render();
     if (/^#verify(-\d{8})?$/.test(location.hash) && !window.__verOpened) { window.__verOpened = 1; openVerify(); }
     { const hs = location.hash.match(/^#sector(?:-(\d+))?(?:-p(\d+))?(-f)?$/); if (hs && !window.__secOpened) { window.__secOpened = 1; secOpen.clear(); if (hs[1]) secOpen.add(hs[1]); if (hs[2]) secPer = +hs[2]; if (hs[3]) secSort = 'f'; openSector(); } }
-    { const hk = location.hash.match(/^#stock-(\w{6})$/); if (hk && !window.__stkOpened) { window.__stkOpened = 1; openStock(hk[1], hk[1]); } }
+    { const hk = location.hash.match(/^#stock-(\w{6})(?:-(dis|news))?$/); if (hk && !window.__stkOpened) { window.__stkOpened = 1; openStock(hk[1], hk[1]).then(() => { if (hk[2]) showExtra(hk[2], hk[1]); }); } }
     if (location.hash === '#dup' && !window.__dupOpened) { window.__dupOpened = 1; openDup(); } // 주소 끝에 #dup 을 붙이면 중복 확인 화면으로 바로 // 주소 끝에 #verify를 붙이면 검증 화면으로 바로
     const age = data.updated ? Date.now() - new Date(data.updated.replace(' ', 'T') + ':00+09:00').getTime() : Infinity;
     const stale = ymd === (info.today || localYmd()) && age > 15 * 60000 && !info.auto;
@@ -894,11 +898,34 @@ async function suggest() {
   box.innerHTML = hit.length ? hit.slice(0, 12).map(([, x]) => `<button role="option" data-sc="${esc(x[1])}" data-nm="${esc(x[0])}"><span>${esc(x[0])} <span class="sub">${esc(x[1])}</span></span><span class="sub">${esc(x[2] || '')}${x[3] ? '' : ' · 모으는 중'}</span></button>`).join('')
     : '<div class="msg">맞는 종목이 없어요.</div>';
 }
+/* 종목 화면의 최근 공시(OpenDART 공시검색, 최근 30일)와 최근 뉴스(네이버 증권, 업데이트 때 받아 둠) */
+let xOpen = '';
+async function showExtra(kind, sc) {
+  const box = $('xBox'); if (!box) return;
+  if (xOpen === kind + sc) { xOpen = ''; box.innerHTML = ''; return; }
+  xOpen = kind + sc; box.innerHTML = '<div class="msg">불러오는 중…</div>';
+  const j = await getJson('data/' + (kind === 'dis' ? 'dis' : 'news') + '/' + sc + '.json');
+  if (xOpen !== kind + sc || !$('xBox')) return;
+  const d8 = d => d.slice(2, 4) + '.' + d.slice(4, 6) + '.' + d.slice(6, 8);
+  if (kind === 'dis') {
+    const a = j || [];
+    box.innerHTML = `<div class="xlist"><div class="kv"><b>최근 공시</b> <span class="sub">최근 30일 · ${a.length}건</span></div>${a.length ? a.map(r => `<div class="xrow"><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(r[0])}" target="_blank" rel="noopener">${esc(r[1])}</a><div class="sub">${esc(d8(r[3] || r[0]))} · ${esc(r[2])}</div></div>`).join('') : '<div class="msg">최근 30일 동안 공시가 없어요.</div>'}</div>`;
+  } else {
+    const a = (j && j.n) || [];
+    const at = j && j.at ? new Date(j.at) : null;
+    box.innerHTML = `<div class="xlist"><div class="kv"><b>최근 뉴스</b> <span class="sub">네이버 증권${at ? ' · ' + (at.getMonth() + 1) + '/' + at.getDate() + ' ' + String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0') + ' 받음' : ''}</span></div>${a.length ? a.map(r => `<div class="xrow"><a href="${esc(r[3])}" target="_blank" rel="noopener">${esc(r[2])}</a><div class="sub">${esc(r[0].slice(4, 6) + '.' + r[0].slice(6, 8) + ' ' + r[0].slice(8, 10) + ':' + r[0].slice(10, 12))} · ${esc(r[1])}</div></div>`).join('') : `<div class="msg">아직 이 종목 뉴스를 받지 못했어요. 업데이트 때마다 시가총액 큰 종목부터 차례로 받아요.</div>`}
+      <div class="msg"><a href="https://m.stock.naver.com/domestic/stock/${encodeURIComponent(sc)}/news" target="_blank" rel="noopener">네이버 증권에서 더 보기</a></div></div>`;
+  }
+}
+$('schB').addEventListener('click', ev => {
+  const a = ev.target.closest('button[data-xdis]'); if (a) return showExtra('dis', a.dataset.xdis);
+  const b = ev.target.closest('button[data-xnews]'); if (b) return showExtra('news', b.dataset.xnews);
+});
 /* 시가총액(억원): 종목검색 목록(네이버 시가총액 순위, 매일 갱신) */
 function capOf(sc) { const x = sIdx && sIdx.list ? sIdx.list.find(y => y[1] === sc) : null; return x && x[4] ? x[4] : null; }
 function capLine(sc) { const c = capOf(sc); return c ? `<div class="kv" style="font-size:15px">시가총액 <b>${won(c * 1e8)}</b> <span class="sub">네이버 시가총액, 매일 갱신</span></div>` : ''; }
 async function openStock(sc, nm, pre) {
-  const tok = ++dlgTok;
+  const tok = ++dlgTok; xOpen = '';
   $('qs').hidden = true; $('q').blur();
   $('schT').textContent = nm + ' 3년 주가·내부자 거래';
   $('schB').innerHTML = '<div class="msg">불러오는 중…</div>';
@@ -913,7 +940,7 @@ async function openStock(sc, nm, pre) {
     <td>${e.c === 'R' ? ratioTxt(e) : `<b style="${KIND[e.c][1]}">${KIND[e.c][0]}</b> ${e.q ? sh(e.q) : ''}${e.x > 1 ? ` <span class="sub">(${sh(e.u)}×${e.x}건)</span>` : ''}`}${e.p ? '<br><span class="sub">@' + Math.round(e.p).toLocaleString('ko-KR') + '</span>' : ''}<br><span class="sub">${esc(e.src)}</span></td>
     <td class="n">${e.c === 'R' ? '' : won(e.amt)}${e.est ? '<span class="est">*</span>' : ''}${e.pbad ? '<br><span class="sub">원문 단가 확인 필요 · 종가로 추정</span>' : ''}${e.loan ? `<br><span class="lo">${e.amt && e.loan >= e.amt * 0.98 ? '(전액 차입)' : `(차입 ${won(e.loan)}${e.amt ? ' · 매수의 ' + Math.round(e.loan / e.amt * 100) + '%' : ''})`}</span>` : ''}${e.loan && e.lenders && e.lenders.length ? '<br><span class="sub">' + esc(e.lenders.join(', ')) + '</span>' : ''}</td></tr>`).join('');
   const wait = !s.ready ? `<div class="kv est" style="font-size:14px;margin:4px 0 8px"><b>내부자 공시를 아직 다 읽지 못한 종목이에요${s.all ? ` (${s.done}/${s.all}건 읽음)` : ''}.</b> 지금 보이는 막대와 표는 일부이고, 매수·매도·증여가 없다는 뜻이 아니에요. 시가총액이 큰 종목부터 차례로 채우는 중이에요.${sIdx && sIdx.total ? ` (현재 ${sIdx.ready}/${sIdx.total}종목 완료)` : ''}</div>` : '';
-  $('schB').innerHTML = `<div class="kv" style="display:flex;gap:6px;flex-wrap:wrap"><button data-pfsc="${esc(sc)}" data-nm="${esc(nm)}">종목설명 보기</button></div>${capLine(sc)}${s.ready ? `<div class="kv">${s.mkt ? esc(s.mkt) + ' · ' : ''}최근 3년 매수 <b>${won(s.buy)}</b> · 매도 <b>${won(s.sell)}</b> · 증여 <b>${won(s.gift)}</b>${s.loan ? ` · <span class="lo">차입금 매수 ${won(s.loan)}</span>` : ''}</div>${(s.loanLim || []).length ? `<div class="kv" style="color:var(--loan)">차입 한도(차입 계약 합계): ${s.loanLim.map(L => `${esc(L.w)} <b>${won(L.amt)}</b>${L.n > 1 ? ' (' + L.n + '건)' : ''}${L.lenders.length ? ' · ' + esc(L.lenders.slice(0, 2).join(', ')) : ''}${L.per ? ' · ' + esc(L.per) : ''}`).join(' / ')}</div>` : ''}` : ''}
+  $('schB').innerHTML = `<div class="kv" style="display:flex;gap:6px;flex-wrap:wrap"><button data-pfsc="${esc(sc)}" data-nm="${esc(nm)}">종목설명 보기</button><button data-xdis="${esc(sc)}">최근 공시</button><button data-xnews="${esc(sc)}">최근 뉴스</button></div><div id="xBox"></div>${capLine(sc)}${s.ready ? `<div class="kv">${s.mkt ? esc(s.mkt) + ' · ' : ''}최근 3년 매수 <b>${won(s.buy)}</b> · 매도 <b>${won(s.sell)}</b> · 증여 <b>${won(s.gift)}</b>${s.loan ? ` · <span class="lo">차입금 매수 ${won(s.loan)}</span>` : ''}</div>${(s.loanLim || []).length ? `<div class="kv" style="color:var(--loan)">차입 한도(차입 계약 합계): ${s.loanLim.map(L => `${esc(L.w)} <b>${won(L.amt)}</b>${L.n > 1 ? ' (' + L.n + '건)' : ''}${L.lenders.length ? ' · ' + esc(L.lenders.slice(0, 2).join(', ')) : ''}${L.per ? ' · ' + esc(L.per) : ''}`).join(' / ')}</div>` : ''}` : ''}
     ${wait}
     ${s.trN ? `<div class="kv">자사주 취득결정·신탁계약 <b style="color:var(--tr)">${s.trN}건</b>${s.tr ? ' · <b>' + won(s.tr) + '</b>' : ''}</div>` : ''}
     ${planBox(s.plans = (s.plans || []).filter(p => !p.done))}

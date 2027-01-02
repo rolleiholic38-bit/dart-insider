@@ -9,6 +9,7 @@ import { searchStep, exportSearch } from './search.mjs';
 import { breadthStep, exportBreadth } from './breadth.mjs';
 import { sectorStep, supplyStep, periodStep, exportSector } from './sector.mjs';
 import { flowStep, exportFlow } from './flow.mjs';
+import { disStep, newsStep, exportExtras } from './extras.mjs';
 import { autoLines } from './bizauto.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -187,6 +188,7 @@ export function exportSite(ctx) {
     console.log('[사업의 내용] 자동 발췌', na, '종목');
   } catch (e) { console.log('[사업의 내용] 자동 발췌 오류', e.message); }
   try { mkdirSync(path.join(SITE, 'data/macro'), { recursive: true }); writeFileSync(path.join(SITE, 'data/macro/photo.json'), readFileSync(path.join(ROOT, 'app', 'macro_photo.json'))); } catch (e) {}
+  try { console.log('공시·뉴스 파일', exportExtras(SITE)); } catch (e) { console.log('공시·뉴스 내보내기 오류', e.message); }
   try { console.log('수급 파일', exportFlow(SITE)); } catch (e) { console.log('수급 내보내기 오류', e.message); }
   try { console.log('섹터 날짜', exportSector(SITE)); } catch (e) { console.log('섹터 내보내기 오류', e.message); }
   try { console.log('거시지표 날짜', exportBreadth(SITE)); } catch (e) { console.log('거시지표 내보내기 오류', e.message); }
@@ -283,6 +285,14 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     // 종목별 투자자 수급(기관 세부까지): KRX 정보데이터시스템
     try { await flowStep(Math.min(Date.now() + Number(process.env.FLOW_MIN || 4) * 60000, T0 + (JOB_MIN - 12) * 60000)); } catch (e) { console.log('[수급] 오류', e.message); }
     try { await periodStep(Math.min(Date.now() + 2 * 60000, T0 + (JOB_MIN - 12) * 60000)); } catch (e) { console.log('[섹터] 기간 오류', e.message); }
+    // 종목 화면의 최근 공시(OpenDART 공시검색, 날짜마다 전 종목)와 최근 뉴스(네이버 증권)
+    try { disStep(ctx, Math.min(Date.now() + 2 * 60000, T0 + (JOB_MIN - 12) * 60000)); } catch (e) { console.log('[공시목록] 오류', e.message); }
+    try {
+      const res = ctx.store_('result'), first = [];
+      for (let i = 0; i <= 3; i++) { const r = res.get('r:' + ctx.ymdShift_(ymd, -i)); ((r && r.items) || []).forEach(it => { if (it.code) first.push(it.code); }); }
+      const meta = JSON.parse(readFileSync(path.join(G.STORE, 'search', 'meta.json'), 'utf8'));
+      await newsStep(first, (meta.list || []).map(x => x[0]), Math.min(Date.now() + Number(process.env.NEWS_MIN || 2) * 60000, T0 + (JOB_MIN - 12) * 60000));
+    } catch (e) { console.log('[뉴스] 오류', e.message); }
     // 거시지표(12MF EPS 상향 종목 비율): 네이버 기업분석 컨센서스, OpenDART는 쓰지 않음
     try {
       const meta = JSON.parse(readFileSync(path.join(G.STORE, 'search', 'meta.json'), 'utf8'));

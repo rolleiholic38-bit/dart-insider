@@ -484,5 +484,11 @@ if (process.argv[2] && existsSync(process.argv[2])) {
   const ev = C.events_([{ n: 'a1', d: '20261230', f: '서경배', k: 'own' }], { get: () => ({ t: 'own', l: [{ c: 'GO', r: '증여(-)', d: '20261230', w: '', k: '3우선주(전환)', q: -1369000, p: null }, { c: 'GO', r: '증여(-)', d: '20261230', w: '', k: '보통주', q: -100, p: null }] }) }, pf, false, true);
   ok('우선주 증여는 우선주 종가(9,000원), 보통주 줄은 보통주 종가', ev.gift === 1369000 * 9000 + 100 * 27800, ev);
 }
+{ // 종목 화면 최근 공시·뉴스: OpenDART 공시검색 줄, 네이버 종목 뉴스 응답
+  const X = await import('./extras.mjs');
+  ok('공시 줄: 상장사만 [코드, 접수번호, 보고서명, 제출인, 접수일]', JSON.stringify(X.disRow({ stock_code: '002790', rcept_no: '20261231000350', report_nm: '임원ㆍ주요주주특정증권등소유상황보고서  ', flr_nm: '서경배', rcept_dt: '20261231' })) === JSON.stringify(['002790', '20261231000350', '임원ㆍ주요주주특정증권등소유상황보고서', '서경배', '20261231']) && X.disRow({ stock_code: '', rcept_no: '1' }) === null);
+  const n = X.newsRows([{ items: [{ officeId: '092', articleId: '0002451601', officeName: '지디넷코리아', datetime: '202701021012', title: 'a', titleFull: '갤럭시S27 &quot;모형&quot;', mobileNewsUrl: 'https://n.news.naver.com/mnews/article/092/0002451601' }] }, { items: [{ officeName: '중앙일보', datetime: '202701021007', title: '곽노정', mobileNewsUrl: 'https://n.news.naver.com/mnews/article/025/0003576804' }, { officeName: 'x', datetime: '202701021100', title: '이상한 주소', mobileNewsUrl: 'https://evil.example/a' }] }]);
+  ok('뉴스: 최근 것부터, 네이버 뉴스 주소만', n.length === 2 && n[0][2] === '갤럭시S27 "모형"' && n[1][1] === '중앙일보', n);
+}
 console.log(`회귀 테스트 ${pass}개 통과, ${fail}개 실패`);
 if (fail) process.exit(1);

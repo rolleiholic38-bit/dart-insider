@@ -11,7 +11,6 @@ async function probe() {
     try {
       const hd = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36', Referer: /krx/.test(url) ? 'https://data.krx.co.kr/contents/MDC/MDI/mdiLoader/index.cmd?menuId=MDC0201020303' : new URL(url).origin + '/' };
       if (body) hd['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
-      hd.Origin = 'https://rolleiholic38-bit.github.io';
       const r = await fetch(url, body ? { method: 'POST', headers: hd, body } : { headers: hd });
       const t = await r.text();
       console.log('[probe]', r.status, t.length, url, '→', r.url, 'ACAO', r.headers.get('access-control-allow-origin'));
